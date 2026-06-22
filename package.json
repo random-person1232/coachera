@@ -1,0 +1,14 @@
+{
+  "name": "coachera",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Run the Coachera frontend and backend together with one command.",
+  "scripts": {
+    "dev": "concurrently -k -n API,WEB -c cyan,magenta \"npm:dev:backend\" \"npm:dev:frontend\"",
+    "dev:backend": "cd backend && .venv\\Scripts\\uvicorn app.main:app --port 8000 --reload",
+    "dev:frontend": "cd frontend && npm run dev"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}
