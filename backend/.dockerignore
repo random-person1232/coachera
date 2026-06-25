@@ -1,0 +1,10 @@
+# Keep the build context small and never bake secrets or local state into the image.
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+data/
+.env
+.env.example

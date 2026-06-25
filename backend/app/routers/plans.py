@@ -8,12 +8,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from ..database import connect, get_db, touch_plan
 from ..deps import assert_plan_owner, get_current_user
 from ..schemas import CreatePlanRequest, SubmitAnswersRequest
-from ..services import deepseek, resource_check
+from ..services import deepseek, resource_check, resources, tavily
 from ..services.plan_tools import (
+    clean_resources,
     communities_of,
     glossary_terms,
     learning_records,
     mission_of,
+    resources_of,
 )
 from ..services.profile import read_profile, update_profile_async
 
@@ -84,6 +86,7 @@ def _serialize_plan(conn: sqlite3.Connection, plan: sqlite3.Row) -> dict:
                 "description": t["description"],
                 "kind": t["kind"],
                 "resource_url": t["resource_url"],
+                "resources": resources_of(t),
                 "estimated_minutes": t["estimated_minutes"],
                 "completed": bool(t["completed"]),
                 "completed_at": t["completed_at"],
@@ -170,17 +173,30 @@ def _generate_plan_job(plan_id: int, user_id: int) -> None:
         except Exception:
             mission = None
 
+        # Research the topic on the live web BEFORE writing the plan, so the
+        # model designs it from a real, current understanding instead of memory
+        # (teach: "never trust your parametric knowledge"). Best-effort: empty
+        # when Tavily is unavailable, and the plan still generates.
+        try:
+            research = resources.research_topic(plan["goal"], mission)
+        except Exception:
+            research = None
+
         data = deepseek.generate_plan(
-            plan["goal"], qa_pairs, profile=prof, mission=mission
+            plan["goal"], qa_pairs, profile=prof, mission=mission, research=research
         )
 
-        # Ground the AI's resource links before trusting them: fetch each URL
-        # from the live web and let DeepSeek confirm it is real and on-topic.
-        # Hallucinated or off-mission links are replaced with a real one found
-        # via web search where possible, else nulled (teach: "never trust your
-        # parametric knowledge"). Best-effort — never blocks plan creation.
+        # Attach real, curated learning materials to each learning task: one web
+        # search per task, then DeepSeek picks the best 2-5 videos/articles from
+        # the actual page text (teach's RESOURCES.md). When Tavily isn't
+        # configured, fall back to the keyless link-checker, which still grounds
+        # each single resource_url against the live web. Best-effort throughout —
+        # never blocks plan creation.
         try:
-            resource_check.vet_plan_resources(data, topic=plan["goal"])
+            if tavily.available():
+                resources.enrich_plan_resources(data, topic=plan["goal"])
+            else:
+                resource_check.vet_plan_resources(data, topic=plan["goal"])
         except Exception:
             pass
 
@@ -201,10 +217,12 @@ def _generate_plan_job(plan_id: int, user_id: int) -> None:
                 if kind not in ("study", "practice", "project", "resource"):
                     kind = "study"
                 est = t.get("estimated_minutes")
+                cleaned_resources = clean_resources(t.get("resources"))
                 conn.execute(
                     """INSERT INTO tasks (week_id, plan_id, order_index, title,
-                       description, kind, resource_url, estimated_minutes)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                       description, kind, resource_url, estimated_minutes,
+                       resources_json)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         week_id,
                         plan_id,
@@ -214,6 +232,9 @@ def _generate_plan_job(plan_id: int, user_id: int) -> None:
                         kind,
                         t.get("resource_url") or None,
                         int(est) if est else None,
+                        json.dumps(cleaned_resources, ensure_ascii=False)
+                        if cleaned_resources
+                        else None,
                     ),
                 )
         communities = [

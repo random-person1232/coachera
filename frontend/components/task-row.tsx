@@ -13,6 +13,16 @@ const KIND_STYLES: Record<Task["kind"], { label: string; chip: string }> = {
   resource: { label: "Setup", chip: "bg-paper-deep text-ink-soft" },
 };
 
+/** A clean label for a resource link — the domain, so the sub-text reads like
+ *  "the URL to the material" rather than a generic button. */
+function resourceLabel(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "Open resource";
+  }
+}
+
 export function TaskRow({
   task,
   onChanged,
@@ -130,10 +140,10 @@ export function TaskRow({
             href={task.resource_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-1 inline-flex items-center gap-1 text-[12.5px] font-medium text-flame underline-offset-2 hover:underline"
+            className="mt-1 inline-flex max-w-full items-center gap-1 text-[12.5px] font-medium text-flame underline-offset-2 hover:underline"
           >
-            <ExternalLink className="size-3" />
-            Open resource
+            <ExternalLink className="size-3 shrink-0" />
+            <span className="truncate">{resourceLabel(task.resource_url)}</span>
           </a>
         )}
       </div>

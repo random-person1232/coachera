@@ -5,17 +5,22 @@ never touch another plan's rows.
 import json
 import sqlite3
 
+from . import tavily
+
 TOOLS = [
     {
         "type": "function",
         "function": {
             "name": "add_task",
             "description": (
-                "Add a new task to an existing week of the plan. Always give the "
-                "task a 'description': 1-2 plain-language sentences on what it "
-                "involves and why it matters, so it never appears as a bare "
-                "title. Add a resource_url too when a specific reading or video "
-                "anchors the task."
+                "Add a new task to an existing week of the plan. Give the task a "
+                "short 'description' (one clear sentence, two at most) so it is "
+                "never a bare title. Attach a single 'resource_url' only when one "
+                "specific reading or video is the obvious thing for this task. If "
+                "several materials matter, add them as SEPARATE study tasks (one "
+                "resource_url each) so the learner can check each off on its own — "
+                "never pile a list of links onto one task. Use only real URLs "
+                "from find_learning_resources; never invent one."
             ),
             "parameters": {
                 "type": "object",
@@ -25,8 +30,8 @@ TOOLS = [
                     "description": {
                         "type": "string",
                         "description": (
-                            "1-2 plain sentences explaining what the task means "
-                            "and why it matters at this point in the plan."
+                            "One clear sentence (two at most) on what the task "
+                            "means and why it matters here. Keep it concise."
                         ),
                     },
                     "kind": {
@@ -34,7 +39,13 @@ TOOLS = [
                         "enum": ["study", "practice", "project", "resource"],
                     },
                     "estimated_minutes": {"type": "integer"},
-                    "resource_url": {"type": "string"},
+                    "resource_url": {
+                        "type": "string",
+                        "description": (
+                            "A single real link for this task — the URL to the "
+                            "material. Omit it for tasks that don't need one."
+                        ),
+                    },
                 },
                 "required": ["week_number", "title", "kind"],
             },
@@ -46,7 +57,10 @@ TOOLS = [
             "name": "update_task",
             "description": (
                 "Update fields of an existing task. Only pass the fields that "
-                "should change. Use the task id from the plan context."
+                "should change. Use the task id from the plan context. Set a "
+                "single 'resource_url' (a real link from find_learning_resources) "
+                "when one specific page anchors the task; for several materials, "
+                "add separate study tasks instead of bundling links here."
             ),
             "parameters": {
                 "type": "object",
@@ -243,6 +257,43 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_learning_resources",
+            "description": (
+                "Search the live web for real, high-quality learning materials "
+                "(videos and articles) on a topic. Call this BEFORE telling the "
+                "user to 'watch a video' or 'read about' something — never "
+                "recommend a resource without a real URL, and never invent one. "
+                "Use it whenever the user wants to learn the theory behind a "
+                "concept, asks for articles/videos, or you need to ground your "
+                "own explanation in current sources. Returns real pages with "
+                "title, URL, and a content snippet; recommend the best 1-3 with "
+                "clickable markdown links and one-line notes. To save them onto "
+                "the plan, add each as its OWN study task (one resource_url each) "
+                "so the learner can check each off — never bundle a list."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": (
+                            "What to learn, e.g. 'what is a Kritik in policy "
+                            "debate — in-depth explanation and examples'."
+                        ),
+                    },
+                    "media": {
+                        "type": "string",
+                        "enum": ["any", "video", "article"],
+                        "description": "Bias the search toward a medium. Default 'any'.",
+                    },
+                },
+                "required": ["query"],
+            },
+        },
+    },
 ]
 
 _RECORD_KINDS = (
@@ -266,6 +317,52 @@ def _next_order_index(conn: sqlite3.Connection, week_id: int) -> int:
         (week_id,),
     ).fetchone()
     return row["n"]
+
+
+_RESOURCE_TYPES = ("video", "article", "course", "docs")
+
+
+def clean_resources(raw) -> list[dict]:
+    """Validate/normalize a curated resource list into at most 5 clean entries
+    of {type, title, url, source, note}. Drops anything without a real URL and
+    title. Used both when persisting model output and when reading it back."""
+    if not isinstance(raw, list):
+        return []
+    out: list[dict] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        title = str(item.get("title") or "").strip()
+        if not url.startswith(("http://", "https://")) or not title:
+            continue
+        rtype = str(item.get("type") or "article").strip().lower()
+        if rtype not in _RESOURCE_TYPES:
+            rtype = "article"
+        out.append(
+            {
+                "type": rtype,
+                "title": title[:200],
+                "url": url,
+                "source": str(item.get("source") or "").strip()[:120],
+                "note": str(item.get("note") or "").strip()[:300],
+            }
+        )
+        if len(out) >= 5:
+            break
+    return out
+
+
+def resources_of(task_row: sqlite3.Row) -> list[dict]:
+    """Parse the curated resources stored on a task row (empty list if none)."""
+    keys = task_row.keys()
+    raw = task_row["resources_json"] if "resources_json" in keys else None
+    if not raw:
+        return []
+    try:
+        return clean_resources(json.loads(raw))
+    except (json.JSONDecodeError, TypeError):
+        return []
 
 
 def execute_tool(
@@ -466,6 +563,37 @@ def _dispatch(conn: sqlite3.Connection, plan_id: int, name: str, args: dict) -> 
         )
         return {"ok": True, "summary": f"Added “{term}” to your glossary"}
 
+    if name == "find_learning_resources":
+        query = str(args.get("query", "")).strip()
+        if not query:
+            return {"ok": False, "error": "find_learning_resources needs a query"}
+        if not tavily.available():
+            return {
+                "ok": False,
+                "error": "Web search is not configured (no TAVILY_API_KEY).",
+            }
+        media = str(args.get("media", "any")).strip().lower()
+        if media == "video":
+            query = f"{query} video tutorial"
+        elif media == "article":
+            query = f"{query} in-depth article guide"
+        found = tavily.search(query, max_results=8)
+        results = [
+            {
+                "type": r.get("media_type", "article"),
+                "title": r.get("title", ""),
+                "url": r.get("url", ""),
+                "source": r.get("source", ""),
+                "snippet": (r.get("content") or "")[:600],
+            }
+            for r in found.get("results", [])
+            if r.get("url")
+        ]
+        # No "summary" key on purpose: a search isn't a plan change, so the chat
+        # layer won't show a "change applied" chip for it. The model turns these
+        # into recommendations (and may persist them via add_task/update_task).
+        return {"ok": True, "answer": found.get("answer", ""), "results": results}
+
     return {"ok": False, "error": f"Unknown tool: {name}"}
 
 
@@ -586,6 +714,7 @@ def plan_context_json(conn: sqlite3.Connection, plan_id: int) -> str:
                         "description": t["description"],
                         "kind": t["kind"],
                         "resource_url": t["resource_url"],
+                        "resources": resources_of(t),
                         "estimated_minutes": t["estimated_minutes"],
                         "completed": bool(t["completed"]),
                     }

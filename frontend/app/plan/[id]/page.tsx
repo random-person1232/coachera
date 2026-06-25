@@ -16,7 +16,6 @@ import { Logo } from "@/components/logo";
 import { GeneratingScreen } from "@/components/generating";
 import { ProgressRing } from "@/components/progress-ring";
 import { WeekCard } from "@/components/week-card";
-import { MissionCard } from "@/components/mission-card";
 import { FieldNotes } from "@/components/field-notes";
 import { ChatPanel, type ChatPanelHandle } from "@/components/chat-panel";
 import { TaskDialog, type TaskDialogState } from "@/components/task-dialog";
@@ -24,6 +23,7 @@ import { WeekDialog, type WeekDialogState } from "@/components/week-dialog";
 import { api, downloadExport, type Task, type Week } from "@/lib/api";
 import { usePlan } from "@/lib/use-plan";
 import { useRequireAuth } from "@/lib/auth";
+import { cn } from "@/lib/utils";
 
 export default function PlanPage() {
   const params = useParams<{ id: string }>();
@@ -37,6 +37,8 @@ export default function PlanPage() {
 
   const chatRef = useRef<ChatPanelHandle>(null);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  // Desktop coach docks beside the plan and can be collapsed away / pulled back.
+  const [desktopChatOpen, setDesktopChatOpen] = useState(true);
   const [taskDialog, setTaskDialog] = useState<TaskDialogState>({
     open: false,
   });
@@ -99,12 +101,14 @@ export default function PlanPage() {
   const allDone =
     progress.total_tasks > 0 &&
     progress.completed_tasks === progress.total_tasks;
-  const totalMinutes = plan.weeks
-    .flatMap((w) => w.tasks)
-    .reduce((acc, t) => acc + (t.estimated_minutes ?? 0), 0);
 
   return (
-    <main className="paper-texture relative min-h-screen lg:pr-[26rem]">
+    <main
+      className={cn(
+        "paper-texture relative min-h-screen",
+        desktopChatOpen && "lg:pr-[26rem]"
+      )}
+    >
       <div className="mx-auto flex w-full max-w-3xl flex-col px-6 pb-24">
         <header className="flex items-center justify-between py-7">
           <div className="flex items-center gap-3">
@@ -154,11 +158,6 @@ export default function PlanPage() {
               <span className="rounded-full border border-border bg-card px-3 py-1">
                 {plan.total_weeks ?? plan.weeks.length} weeks
               </span>
-              {totalMinutes > 0 && (
-                <span className="rounded-full border border-border bg-card px-3 py-1">
-                  ~{Math.round(totalMinutes / 60)} hours total
-                </span>
-              )}
               {progress.streak_days >= 2 && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-flame/40 bg-flame-soft px-3 py-1 text-flame">
                   <Flame className="size-3" />
@@ -174,8 +173,6 @@ export default function PlanPage() {
             />
           </div>
         </section>
-
-        {plan.mission && <MissionCard mission={plan.mission} />}
 
         {allDone && (
           <div className="anim-rise mt-2 flex items-center gap-3 rounded-2xl border border-moss/50 bg-moss-soft px-5 py-4">
@@ -241,14 +238,23 @@ export default function PlanPage() {
         planId={plan.id}
         mobileOpen={mobileChatOpen}
         onMobileClose={() => setMobileChatOpen(false)}
+        desktopOpen={desktopChatOpen}
+        onDesktopCollapse={() => setDesktopChatOpen(false)}
         onPlanChanged={refresh}
       />
 
-      {/* mobile-only: chat can't dock beside the cards, so it slides over */}
+      {/* Reopen the coach: always available on mobile (it slides over), and on
+          desktop only while the docked panel is collapsed. */}
       <button
-        onClick={() => setMobileChatOpen(true)}
+        onClick={() => {
+          setMobileChatOpen(true);
+          setDesktopChatOpen(true);
+        }}
         aria-label="Open coach chat"
-        className="fixed bottom-5 right-5 z-30 flex size-13 items-center justify-center rounded-full bg-flame p-3.5 text-primary-foreground shadow-[0_8px_24px_rgba(205,79,34,0.4)] transition-transform hover:scale-105 lg:hidden"
+        className={cn(
+          "fixed bottom-5 right-5 z-30 flex size-13 items-center justify-center rounded-full bg-flame p-3.5 text-primary-foreground shadow-[0_8px_24px_rgba(205,79,34,0.4)] transition-transform hover:scale-105",
+          desktopChatOpen ? "lg:hidden" : "lg:flex"
+        )}
       >
         <MessageCircle className="size-5" />
       </button>

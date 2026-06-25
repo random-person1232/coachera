@@ -9,12 +9,14 @@ life happens.
 
 ```
 planner/
-├── frontend/   Next.js 16 + TypeScript + Tailwind v4 + shadcn/ui  → http://localhost:5000
+├── frontend/   Next.js 16 + TypeScript + Tailwind v4 + shadcn/ui  → http://localhost:5001
 └── backend/    FastAPI + SQLite + DeepSeek API                    → http://localhost:8000
 ```
 
-- The browser talks to the FastAPI backend directly (CORS allows
-  `localhost:5000`). Server-Sent Events stream the coach's replies.
+- The browser only talks to the Next.js server (same origin); Next proxies
+  `/api/*` and `/uploads/*` to the FastAPI backend (see
+  `frontend/next.config.ts`), so there is no CORS and nothing host-specific to
+  edit when deploying. Server-Sent Events stream the coach's replies.
 - SQLite lives in `backend/data/coachera.db` (auto-created, git-ignored).
 - **Accounts**: email + password (no email verification yet). The backend
   hashes passwords with PBKDF2 (stdlib only) and issues an opaque bearer token
@@ -66,10 +68,10 @@ From the repo root:
 npm run dev
 ```
 
-This starts the FastAPI backend (port 8000) and the Next.js frontend (port 5000)
+This starts the FastAPI backend (port 8000) and the Next.js frontend (port 5001)
 together, interleaving their logs in one terminal with `[API]` / `[WEB]`
 prefixes. Press `Ctrl+C` once to stop both. Then open
-**http://localhost:5000**.
+**http://localhost:5001**.
 
 > On startup Next.js prints a harmless "inferred your workspace root" warning —
 > a side effect of the lockfile that now sits at the repo root. It does not
@@ -80,7 +82,7 @@ prefixes. Press `Ctrl+C` once to stop both. Then open
 
 ```powershell
 npm run dev:backend    # FastAPI only,  port 8000
-npm run dev:frontend   # Next.js only,  port 5000
+npm run dev:frontend   # Next.js only,  port 5001
 ```
 
 ## Secrets

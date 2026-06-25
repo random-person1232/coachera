@@ -165,13 +165,50 @@ Respond with JSON in exactly this shape:
     }
 
 
+def _research_block(research: dict | None) -> str:
+    """Render a live-web research brief for the plan prompt.
+
+    teach's "never trust your parametric knowledge": this is a real summary and
+    real sources pulled from the web a moment ago, so the model designs the plan
+    from current, grounded understanding of the topic rather than memory."""
+    if not research:
+        return ""
+    answer = str(research.get("answer") or "").strip()
+    sources = research.get("results") or []
+    if not answer and not sources:
+        return ""
+    lines = [
+        "\nRESEARCH BRIEF (from a live web search just now — ground the plan in "
+        "THIS, not memory; if anything here corrects your assumptions, defer to it):"
+    ]
+    if answer:
+        lines.append(answer)
+    if sources:
+        lines.append(
+            "Real, fetched sources you may cite. When a task hinges on a specific "
+            "reading or video, set its resource_url to one of these exact URLs:"
+        )
+        for s in sources[:8]:
+            title = str(s.get("title") or "").strip()
+            url = str(s.get("url") or "").strip()
+            if url:
+                lines.append(f"- [{s.get('media_type', 'article')}] {title} — {url}")
+    return "\n".join(lines) + "\n"
+
+
 def _mission_block(mission: dict | None) -> str:
     """Render a mission for inclusion in the plan prompt."""
     if not mission or not mission.get("why"):
         return ""
-    lines = [f"\nMISSION (why this matters to them):\n{mission['why']}"]
+    lines = [
+        "\nMISSION — a compass, not a cage. Use it for direction and "
+        "motivation, but do NOT bend every task to serve the literal goal. The "
+        "learner still needs a broad, foundational grasp of the whole topic, so "
+        "teach the meta-subject well and let them branch where curiosity leads.\n"
+        f"Why it matters to them:\n{mission['why']}"
+    ]
     if mission.get("success"):
-        lines.append("SUCCESS LOOKS LIKE (the plan must lead here):")
+        lines.append("WHERE THIS IS HEADED (steer the arc this way; don't force it):")
         lines.extend(f"- {s}" for s in mission["success"])
     if mission.get("constraints"):
         lines.append(f"CONSTRAINTS: {mission['constraints']}")
@@ -182,7 +219,9 @@ def _mission_block(mission: dict | None) -> str:
 
 PLAN_SYSTEM = """You are Coachera, an expert curriculum designer and learning \
 coach. You build realistic, progressive, week-by-week study plans that a real \
-person can actually follow. Always respond with valid JSON."""
+person can actually follow. You write clearly and concisely, and you teach the \
+whole topic — not just the narrowest path to the stated goal. Always respond \
+with valid JSON."""
 
 
 def generate_plan(
@@ -190,40 +229,53 @@ def generate_plan(
     qa_pairs: list[tuple[str, str]],
     profile: str = "",
     mission: dict | None = None,
+    research: dict | None = None,
 ) -> dict:
     answers_block = "\n".join(f"Q: {q}\nA: {a}" for q, a in qa_pairs)
     user_prompt = f"""Build a week-by-week study plan.
 
 GOAL: {goal}
-{_mission_block(mission)}
+{_mission_block(mission)}{_research_block(research)}
 INTAKE ANSWERS:
 {answers_block}
 {_profile_block(profile)}
 
+Write clearly and concisely throughout — plain language, no padding or filler.
+
 Rules:
-1. Choose a total number of weeks between 4 and 10 that fits the goal and the \
+1. Choose a total number of weeks between 4 and 10 that fits the topic and the \
 user's available time. Do not pad: pick what is realistic.
 2. Each week has a clear THEME and builds on the previous week.
 3. Each week contains 3 to 6 tasks sized to the user's weekly time budget, plus \
 exactly ONE task with kind "project": a hands-on mini-project applying that \
 week's material.
-4. The FINAL week's project task is a capstone that proves the user reached \
-the goal — it must visibly demonstrate the SUCCESS LOOKS LIKE points above. \
-Earlier weeks should each move the learner measurably closer to one of them.
+4. Teach the WHOLE topic, not just the shortest path to the literal goal. Cover \
+its core concepts, the main types/variations, how the pieces fit together, and \
+how practitioners actually use it — a good study sheet gives a broad, \
+foundational understanding of the meta-topic so the learner can branch wherever \
+their curiosity takes them. The goal sets the direction; it is not a narrow track.
+4b. The FINAL week's project task is a capstone that pulls the learning together \
+and points at the goal. Let earlier weeks move generally toward it without \
+forcing every single task to serve it.
 5. Task kinds: "study" (read/watch/learn), "practice" (drill/exercise), \
 "project" (build something), "resource" (set up tools, gather materials).
 6. Tasks must be specific. Bad: "Learn the basics". Good: "Read the official \
 PrusaSlicer docs section on supports and print one model that needs supports".
-6b. EVERY task must be self-explanatory to a beginner. Write a "description" of \
-1-2 plain-language sentences saying what the task actually involves and why it \
-matters at this point in the plan — never leave it empty. If the task hinges on \
-a specific reading or video, ALSO set resource_url to it. The rule is simple: a \
-learner reading any task must get either a clear explanation, a reading link, \
-or both — never just a bare title.
-7. For resource_url, only link to well-known, stable resources (official \
-documentation, freeCodeCamp, Khan Academy, well-known YouTube channels, \
-Wikipedia). If you are not confident a URL is real, set resource_url to null \
-and name the resource in the description instead. Never invent URLs.
+6b. Each task is just a TITLE plus ONE short sub-text: a "description" of one \
+clear sentence (two at most) on what to do and why it matters here — never a \
+bare title, never a wall of text. For a mini-project, the description is a \
+one-line brief of what to build.
+7. Keep links SPARSE and high-quality. Set a single "resource_url" only on the \
+few study tasks where one specific page is the obvious thing to read or watch — \
+aim for roughly 1-3 links per WEEK, not one on every task. Leave most tasks \
+with just their description; the learner can research further on their own. If \
+several distinct readings or videos matter, split them into SEPARATE study \
+tasks (one link each) so each can be checked off on its own — NEVER bundle a \
+list of resources onto one task. For any URL, FIRST prefer an exact URL from \
+the RESEARCH BRIEF above (those are real, fetched pages); otherwise only \
+well-known, stable sources (official docs, Khan Academy, recognised YouTube \
+channels, Wikipedia). If you are not confident a URL is real, set resource_url \
+to null and name the resource in the description instead. Never invent URLs.
 8. estimated_minutes must be realistic and sum roughly to the user's weekly \
 time budget.
 9. Match the tone and difficulty to the user's stated level.

@@ -16,6 +16,7 @@ import {
   FileText,
   Loader2,
   NotebookPen,
+  PanelRightClose,
   Paperclip,
   Sparkles,
   Wrench,
@@ -65,9 +66,21 @@ export const ChatPanel = forwardRef<
     planId: number;
     mobileOpen: boolean;
     onMobileClose: () => void;
+    desktopOpen: boolean;
+    onDesktopCollapse: () => void;
     onPlanChanged: () => void;
   }
->(function ChatPanel({ planId, mobileOpen, onMobileClose, onPlanChanged }, ref) {
+>(function ChatPanel(
+  {
+    planId,
+    mobileOpen,
+    onMobileClose,
+    desktopOpen,
+    onDesktopCollapse,
+    onPlanChanged,
+  },
+  ref
+) {
   const [messages, setMessages] = useState<LiveMessage[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [input, setInput] = useState("");
@@ -249,7 +262,10 @@ export const ChatPanel = forwardRef<
       <aside
         className={cn(
           "fixed inset-y-0 right-0 z-40 flex w-full max-w-[26rem] flex-col border-l border-border bg-paper shadow-[-12px_0_40px_rgba(60,50,30,0.08)] transition-transform duration-300 ease-out sm:w-[26rem]",
-          mobileOpen ? "translate-x-0" : "translate-x-full lg:translate-x-0"
+          // below lg the panel slides over and is driven by mobileOpen; from lg
+          // up it docks beside the plan and is driven by desktopOpen (collapsible)
+          mobileOpen ? "translate-x-0" : "translate-x-full",
+          desktopOpen ? "lg:translate-x-0" : "lg:translate-x-full"
         )}
       >
         <header className="flex items-center justify-between border-b border-border bg-card/60 px-5 py-4">
@@ -276,6 +292,16 @@ export const ChatPanel = forwardRef<
               className="text-ink-soft"
             >
               <NotebookPen className="size-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onDesktopCollapse}
+              aria-label="Hide coach"
+              title="Hide coach"
+              className="hidden text-ink-soft lg:inline-flex"
+            >
+              <PanelRightClose className="size-4" />
             </Button>
             <Button
               variant="ghost"

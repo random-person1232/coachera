@@ -1,7 +1,10 @@
-/** Typed client for the Coachera FastAPI backend (direct calls, CORS-enabled). */
+/** Typed client for the Coachera FastAPI backend (same-origin via Next proxy). */
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
+// Empty by default so every call is a same-origin relative path (e.g.
+// "/api/..."), which next.config.ts proxies to the FastAPI backend. This keeps
+// the browser same-origin (no CORS) and needs no env var in dev or production.
+// Set NEXT_PUBLIC_API_BASE only to intentionally call the backend directly.
+export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
 
 // ---------------------------------------------------------------------------
 // Auth: an opaque bearer token kept in localStorage and replayed on every
@@ -50,12 +53,25 @@ export type PlanStatus =
   | "completed"
   | "failed";
 
+export type ResourceType = "video" | "article" | "course" | "docs";
+
+/** A curated, real learning material attached to a task — a vetted video or
+ *  article with a one-line note (teach's RESOURCES.md "Knowledge" entry). */
+export interface Resource {
+  type: ResourceType;
+  title: string;
+  url: string;
+  source: string | null;
+  note: string | null;
+}
+
 export interface Task {
   id: number;
   title: string;
   description: string | null;
   kind: TaskKind;
   resource_url: string | null;
+  resources: Resource[];
   estimated_minutes: number | null;
   completed: boolean;
   completed_at: string | null;

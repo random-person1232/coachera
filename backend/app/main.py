@@ -26,9 +26,13 @@ app = FastAPI(title="Coachera API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
+    # With the Next.js proxy (frontend/next.config.ts) the browser is always
+    # same-origin, so CORS is effectively unused. These localhost entries stay
+    # only as a fallback for hitting the API directly during local dev.
     allow_origins=[
-        "http://localhost:5000",
-        "http://127.0.0.1:5000",
+        "http://localhost:5001",
+        "http://127.0.0.1:5001",
+        "http://100.100.84.106:5001"
     ],
     allow_methods=["*"],
     allow_headers=["*"],

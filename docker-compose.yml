@@ -1,0 +1,40 @@
+# One command brings up the whole Coachera stack:  docker compose up -d --build
+#
+# Topology: the browser only ever hits the frontend (:5001), which proxies
+# /api and /uploads to the backend over the private compose network. The backend
+# is never published to the host. All persistent data lives in the coachera-data
+# volume, so rebuilding images never loses the database or uploads.
+services:
+  backend:
+    build: ./backend
+    env_file:
+      - ./backend/.env            # holds DEEPSEEK_API_KEY — must exist on the server
+    volumes:
+      - coachera-data:/app/data   # SQLite DB + uploads + quizzes — survives rebuilds
+    expose:
+      - "8000"                    # internal only; not published to the host
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Next.js bakes rewrite destinations at BUILD time, so the backend URL
+        # must be passed here as a build arg, not just a runtime env var.
+        BACKEND_ORIGIN: http://backend:8000
+    environment:
+      - NODE_ENV=production
+    ports:
+      - "5001:5001"               # the single public entry point (later fronted by cloudflared)
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  coachera-data:

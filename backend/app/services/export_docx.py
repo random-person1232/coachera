@@ -5,7 +5,7 @@ import sqlite3
 from docx import Document
 from docx.shared import Pt, RGBColor
 
-from .plan_tools import communities_of, mission_of
+from .plan_tools import communities_of, mission_of, resources_of
 
 INK = RGBColor(0x20, 0x24, 0x1F)
 ACCENT = RGBColor(0xC8, 0x44, 0x1E)
@@ -93,7 +93,27 @@ def build_docx(conn: sqlite3.Connection, plan_id: int) -> tuple[io.BytesIO, str]
                 for run in dp.runs:
                     run.font.size = Pt(10)
                     run.font.color.rgb = SOFT
-            if task["resource_url"]:
+            task_resources = resources_of(task)
+            if task_resources:
+                lp = doc.add_paragraph()
+                lp.paragraph_format.left_indent = Pt(24)
+                lr = lp.add_run("Learn from")
+                lr.bold = True
+                lr.font.size = Pt(9)
+                lr.font.color.rgb = ACCENT
+                for res in task_resources:
+                    label = f"[{res['type']}] {res['title']}"
+                    if res.get("note"):
+                        label += f" — {res['note']}"
+                    rp = doc.add_paragraph(label)
+                    rp.paragraph_format.left_indent = Pt(30)
+                    for run in rp.runs:
+                        run.font.size = Pt(9)
+                        run.font.color.rgb = SOFT
+                    up = doc.add_paragraph(res["url"])
+                    up.paragraph_format.left_indent = Pt(30)
+                    up.runs[0].font.size = Pt(8)
+            elif task["resource_url"]:
                 rp = doc.add_paragraph(f"Resource: {task['resource_url']}")
                 rp.paragraph_format.left_indent = Pt(24)
                 for run in rp.runs:

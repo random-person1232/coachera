@@ -153,6 +153,14 @@ _USER_COLUMNS = (
     "password_hash TEXT",
 )
 
+# Added to `tasks` when web-search curation landed. `resources_json` holds the
+# curated learning materials for a task — a JSON list of
+# {type, title, url, source, note} (teach's RESOURCES.md "Knowledge" entries:
+# real, high-trust videos/articles, each with a one-line annotation). The
+# single `resource_url` stays as the task's primary anchor; this is the fuller
+# 2-5 item reading/watching list.
+_TASK_COLUMNS = ("resources_json TEXT",)
+
 
 def connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -193,6 +201,12 @@ def init_db() -> None:
         for column in _PLAN_COLUMNS:
             try:
                 conn.execute(f"ALTER TABLE plans ADD COLUMN {column}")
+            except sqlite3.OperationalError:
+                pass  # column already there
+        # lazy migration for the curated-resources column on `tasks`
+        for column in _TASK_COLUMNS:
+            try:
+                conn.execute(f"ALTER TABLE tasks ADD COLUMN {column}")
             except sqlite3.OperationalError:
                 pass  # column already there
         conn.commit()
