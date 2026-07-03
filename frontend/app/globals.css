@@ -9,8 +9,8 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-albert);
   --font-mono: var(--font-spline);
-  --font-display: var(--font-fraunces);
-  --font-heading: var(--font-fraunces);
+  --font-display: var(--font-bricolage);
+  --font-heading: var(--font-bricolage);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -40,16 +40,35 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --color-flame: var(--flame);
-  --color-flame-soft: var(--flame-soft);
-  --color-moss: var(--moss);
-  --color-moss-soft: var(--moss-soft);
-  --color-gold: var(--gold);
-  --color-gold-soft: var(--gold-soft);
+
+  /* "Marginalia" palette — warm paper, ink, and one earned amber mark */
   --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
   --color-paper: var(--paper);
   --color-paper-deep: var(--paper-deep);
+  --color-line: var(--line);
+  --color-mark: var(--mark);
+  --color-mark-soft: var(--mark-soft);
+  --color-mark-deep: var(--mark-deep);
+  --color-mark-1: var(--mark-1);
+  --color-mark-2: var(--mark-2);
+  --color-mark-3: var(--mark-3);
+  --color-mark-4: var(--mark-4);
+
+  /* Traffic-light hues — used only for the practice-log grid squares */
+  --color-green: var(--green);
+  --color-green-soft: var(--green-soft);
+  --color-yellow: var(--yellow);
+  --color-red: var(--red);
+
+  /* Legacy aliases — keep older class names on-palette during migration */
+  --color-flame: var(--mark);
+  --color-flame-soft: var(--mark-soft);
+  --color-moss: var(--mark);
+  --color-moss-soft: var(--mark-soft);
+  --color-gold: var(--mark-deep);
+  --color-gold-soft: var(--mark-soft);
+
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -60,50 +79,72 @@
 }
 
 :root {
-  /* Coachera "warm studio planner" palette */
-  --paper: #f6f1e6;
-  --paper-deep: #efe8d7;
-  --ink: #23271f;
-  --ink-soft: #6d6c5f;
-  --flame: #cd4f22;
-  --flame-soft: #f7e2d4;
-  --moss: #3e6b4f;
-  --moss-soft: #e2ecdd;
-  --gold: #b07f23;
-  --gold-soft: #f3e8cd;
+  /* Marginalia — a warm, quiet practice log. Color is earned: the only hue
+     is an amber highlighter that appears where you've done the work. */
+  --paper: #faf7f1;
+  --paper-deep: #f1ece1;
+  --ink: #211e1a;
+  --ink-soft: #5e574b;
+  --line: #e7e0d2;
+
+  /* the single accent — an amber highlighter mark */
+  --mark: #e59b2e;
+  --mark-soft: #fbefd7;
+  --mark-deep: #a05f12;
+
+  /* highlighter intensity scale for the practice log */
+  --mark-1: #f7e6c2;
+  --mark-2: #f0cf8e;
+  --mark-3: #e9b45a;
+  --mark-4: #e09a2e;
+
+  /* traffic-light hues — only the daily-progress grid uses these */
+  --green: #4f8a5f;
+  --green-soft: #dce9df;
+  --yellow: #e3b53c;
+  --red: #cf5a3c;
 
   --background: var(--paper);
   --foreground: var(--ink);
-  --card: #fffcf4;
+  --card: #fffefb;
   --card-foreground: var(--ink);
-  --popover: #fffcf4;
+  --popover: #fffefb;
   --popover-foreground: var(--ink);
-  --primary: var(--flame);
-  --primary-foreground: #fff6ec;
+  /* Controls are quiet ink; amber is reserved for your progress. */
+  --primary: var(--ink);
+  --primary-foreground: #faf7f1;
   --secondary: var(--paper-deep);
   --secondary-foreground: var(--ink);
-  --muted: #ece4d2;
+  --muted: #efe9dd;
   --muted-foreground: var(--ink-soft);
-  --accent: #f0e9d8;
+  --accent: #f1ece1;
   --accent-foreground: var(--ink);
-  --destructive: #a93b22;
-  --border: #e0d6bf;
-  --input: #d9cfb8;
-  --ring: #cd4f22;
-  --chart-1: var(--flame);
-  --chart-2: var(--moss);
-  --chart-3: var(--gold);
-  --chart-4: var(--ink-soft);
+  --destructive: #b23d2a;
+  --border: var(--line);
+  --input: #ddd4c2;
+  --ring: var(--mark);
+  --chart-1: var(--mark);
+  --chart-2: var(--mark-3);
+  --chart-3: var(--ink-soft);
+  --chart-4: var(--mark-1);
   --chart-5: var(--paper-deep);
-  --radius: 1rem;
-  --sidebar: #fffcf4;
+  --radius: 0.9rem;
+  --sidebar: #fffefb;
   --sidebar-foreground: var(--ink);
-  --sidebar-primary: var(--flame);
-  --sidebar-primary-foreground: #fff6ec;
-  --sidebar-accent: #f0e9d8;
+  --sidebar-primary: var(--ink);
+  --sidebar-primary-foreground: #faf7f1;
+  --sidebar-accent: #f1ece1;
   --sidebar-accent-foreground: var(--ink);
-  --sidebar-border: #e0d6bf;
-  --sidebar-ring: var(--flame);
+  --sidebar-border: var(--line);
+  --sidebar-ring: var(--mark);
+
+  /* Legacy variable aliases */
+  --flame: var(--mark);
+  --flame-soft: var(--mark-soft);
+  --moss: var(--mark);
+  --moss-soft: var(--mark-soft);
+  --gold: var(--mark-deep);
+  --gold-soft: var(--mark-soft);
 }
 
 @layer base {
@@ -118,25 +159,23 @@
     @apply font-sans;
   }
   ::selection {
-    background: var(--flame);
-    color: #fff6ec;
+    background: var(--mark);
+    color: var(--ink);
   }
 }
 
 /* ---------- atmosphere ---------- */
 
+/* Faint notebook ruling — shows only in the margins between opaque cards,
+   so the page reads as a quiet practice log, not a gradient. */
 .paper-texture {
-  background-image: radial-gradient(
-      circle at 12% -10%,
-      rgba(205, 79, 34, 0.07),
-      transparent 36%
-    ),
-    radial-gradient(circle at 90% 8%, rgba(62, 107, 79, 0.08), transparent 32%),
-    radial-gradient(rgba(35, 39, 31, 0.055) 1px, transparent 1px);
-  background-size:
-    100% 100%,
-    100% 100%,
-    26px 26px;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 31px,
+    rgba(35, 30, 26, 0.035) 31px,
+    rgba(35, 30, 26, 0.035) 32px
+  );
 }
 
 .grain::after {
@@ -145,8 +184,59 @@
   inset: 0;
   z-index: 60;
   pointer-events: none;
-  opacity: 0.05;
+  opacity: 0.04;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ---------- the signature: an amber highlighter mark ---------- */
+
+/* A hand-felt swipe of highlighter behind the lower half of the text.
+   Multiline-safe via box-decoration-break. The page's one bold gesture. */
+.mark {
+  background-image: linear-gradient(
+    100deg,
+    rgba(229, 155, 46, 0) 0.5%,
+    rgba(229, 155, 46, 0.44) 2%,
+    rgba(229, 155, 46, 0.48) 50%,
+    rgba(229, 155, 46, 0.44) 98%,
+    rgba(229, 155, 46, 0) 99.5%
+  );
+  background-repeat: no-repeat;
+  background-size: 100% 0.42em;
+  background-position: 0 86%;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* A thinner version for "done" — highlight what you practiced, don't cross it out. */
+.mark-done {
+  background-image: linear-gradient(
+    100deg,
+    rgba(229, 155, 46, 0) 1%,
+    rgba(229, 155, 46, 0.5) 3%,
+    rgba(229, 155, 46, 0.5) 97%,
+    rgba(229, 155, 46, 0) 99%
+  );
+  background-repeat: no-repeat;
+  background-size: 100% 0.66em;
+  background-position: 0 62%;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* Legacy name kept pointing at the same gesture. */
+.coach-underline {
+  background-image: linear-gradient(
+    100deg,
+    rgba(229, 155, 46, 0) 0.5%,
+    rgba(229, 155, 46, 0.44) 2%,
+    rgba(229, 155, 46, 0.48) 50%,
+    rgba(229, 155, 46, 0.44) 98%,
+    rgba(229, 155, 46, 0) 99.5%
+  );
+  background-repeat: no-repeat;
+  background-size: 100% 0.42em;
+  background-position: 0 86%;
 }
 
 /* ---------- motion ---------- */
@@ -221,10 +311,10 @@
 
 @keyframes flash-card {
   0% {
-    box-shadow: 0 0 0 3px rgba(205, 79, 34, 0.55);
+    box-shadow: 0 0 0 3px rgba(229, 155, 46, 0.55);
   }
   100% {
-    box-shadow: 0 0 0 3px rgba(205, 79, 34, 0);
+    box-shadow: 0 0 0 3px rgba(229, 155, 46, 0);
   }
 }
 
@@ -232,19 +322,17 @@
   animation: flash-card 1.6s ease-out 1;
 }
 
-/* hand-drawn-ish underline for hero accent word */
-.coach-underline {
-  background-image: linear-gradient(
-    104deg,
-    rgba(205, 79, 34, 0) 0.9%,
-    rgba(205, 79, 34, 0.38) 2.4%,
-    rgba(205, 79, 34, 0.42) 50%,
-    rgba(205, 79, 34, 0.38) 97%,
-    rgba(205, 79, 34, 0) 98%
-  );
-  background-repeat: no-repeat;
-  background-size: 100% 0.34em;
-  background-position: 0 92%;
+@media (prefers-reduced-motion: reduce) {
+  .anim-rise,
+  .anim-spin-slow,
+  .anim-breathe,
+  .typing-dot,
+  .anim-flash {
+    animation: none;
+  }
+  .anim-rise {
+    opacity: 1;
+  }
 }
 
 /* chat markdown */
@@ -281,7 +369,7 @@
   color: inherit;
 }
 .coach-prose a {
-  color: var(--flame);
+  color: var(--mark-deep);
   text-decoration: underline;
   text-underline-offset: 2px;
 }

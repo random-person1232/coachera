@@ -19,9 +19,7 @@ from fastapi.responses import HTMLResponse
 from ..database import QUIZ_DIR, connect, get_db
 from ..deps import assert_plan_owner, get_current_user
 from ..schemas import QuizCompleteRequest
-from ..services import deepseek
-from ..services.plan_tools import glossary_terms, mission_of
-from ..services.profile import update_profile_async
+from ..services import deepseek, workspace
 from ..services.quiz_html import render_quiz_html
 
 router = APIRouter(prefix="/api", tags=["quiz"])
@@ -86,8 +84,7 @@ def create_quiz(
         plan["goal"],
         week_payload,
         prior_themes,
-        mission=mission_of(plan),
-        glossary=glossary_terms(conn, week["plan_id"]),
+        glossary=workspace.glossary_for_prompt(week["plan_id"]),
     )
 
     # Retire any earlier live quiz for this week so files never pile up.
@@ -152,7 +149,7 @@ def complete_quiz(token: str, body: QuizCompleteRequest):
             f"Took the Week {row['week_number']} retrieval quiz and scored "
             f"{body.score}/{body.total}."
         )
-        update_profile_async(
-            plan["user_id"], excerpt, f"weekly quiz for the goal “{plan['goal']}”"
+        workspace.update_notes_async(
+            row["plan_id"], excerpt, f"weekly quiz for “{plan['goal']}”"
         )
     return {"ok": True}

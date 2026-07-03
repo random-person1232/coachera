@@ -27,13 +27,28 @@ services:
         # Next.js bakes rewrite destinations at BUILD time, so the backend URL
         # must be passed here as a build arg, not just a runtime env var.
         BACKEND_ORIGIN: http://backend:8000
+        # Public origin used for canonical URLs, sitemap, and OG tags.
+        # Set PUBLIC_SITE_URL in the server's .env to the real domain.
+        NEXT_PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://coachera.app}
     environment:
       - NODE_ENV=production
     ports:
-      - "5001:5001"               # the single public entry point (later fronted by cloudflared)
+      - "127.0.0.1:5001:5001"     # loopback only — public traffic comes via cloudflared over the compose network
     depends_on:
       backend:
         condition: service_healthy
+    restart: unless-stopped
+
+  # Cloudflare Tunnel — exposes the site publicly with no open ports / public IP.
+  # It reaches the frontend over the compose network, so in the Cloudflare
+  # dashboard set the public hostname's service to:  http://frontend:5001
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN}   # comes from ~/coachera/.env on the server
+    depends_on:
+      - frontend
     restart: unless-stopped
 
 volumes:

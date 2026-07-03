@@ -15,7 +15,6 @@ import {
   FileAudio,
   FileText,
   Loader2,
-  NotebookPen,
   PanelRightClose,
   Paperclip,
   Sparkles,
@@ -24,12 +23,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   api,
   streamCoach,
@@ -87,8 +80,6 @@ export const ChatPanel = forwardRef<
   const [streaming, setStreaming] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [draft, setDraft] = useState<LiveMessage | null>(null);
-  const [notesOpen, setNotesOpen] = useState(false);
-  const [notes, setNotes] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -245,18 +236,6 @@ export const ChatPanel = forwardRef<
     }
   }
 
-  async function openNotes() {
-    setNotesOpen(true);
-    if (notes === null) {
-      try {
-        const { content } = await api.getProfile();
-        setNotes(content);
-      } catch {
-        setNotes("");
-      }
-    }
-  }
-
   return (
     <>
       <aside
@@ -270,29 +249,19 @@ export const ChatPanel = forwardRef<
       >
         <header className="flex items-center justify-between border-b border-border bg-card/60 px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <span className="flex size-8 items-center justify-center rounded-full bg-flame font-display text-lg italic text-primary-foreground">
+            <span className="flex size-8 items-center justify-center rounded-full bg-mark font-display text-lg font-semibold text-ink">
               *
             </span>
             <div>
               <p className="font-display text-[15px] font-semibold leading-none text-ink">
                 Your coach
               </p>
-              <p className="mt-1 font-mono text-[10px] uppercase tracking-widest text-moss">
+              <p className="mt-1 font-mono text-[10px] uppercase tracking-widest text-ink-soft">
                 ● knows your plan
               </p>
             </div>
           </div>
           <div className="flex items-center gap-0.5">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={openNotes}
-              aria-label="Coach's notes about you"
-              title="Coach's notes about you"
-              className="text-ink-soft"
-            >
-              <NotebookPen className="size-4" />
-            </Button>
             <Button
               variant="ghost"
               size="icon"
@@ -318,7 +287,7 @@ export const ChatPanel = forwardRef<
         <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-5">
           {messages.length === 0 && !draft && historyLoaded && (
             <div className="flex h-full flex-col justify-center">
-              <Sparkles className="size-5 text-flame" />
+              <Sparkles className="size-5 text-mark" />
               <p className="font-display mt-3 text-xl font-medium leading-snug text-ink">
                 I&rsquo;m here through the whole journey.
               </p>
@@ -331,7 +300,7 @@ export const ChatPanel = forwardRef<
                   <button
                     key={s}
                     onClick={() => send(s)}
-                    className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-[13px] text-ink transition-colors hover:border-flame/50 hover:bg-flame-soft/40"
+                    className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-[13px] text-ink transition-colors hover:border-mark/50 hover:bg-mark-soft/40"
                   >
                     {s}
                   </button>
@@ -361,7 +330,7 @@ export const ChatPanel = forwardRef<
         </div>
 
         <div className="border-t border-border bg-card/60 p-4">
-          <div className="flex items-end gap-1.5 rounded-2xl border border-border bg-card p-2 pl-2 focus-within:border-flame/50">
+          <div className="flex items-end gap-1.5 rounded-2xl border border-border bg-card p-2 pl-2 focus-within:border-mark/50">
             <input
               ref={fileRef}
               type="file"
@@ -413,32 +382,6 @@ export const ChatPanel = forwardRef<
           </div>
         </div>
       </aside>
-
-      <Dialog open={notesOpen} onOpenChange={setNotesOpen}>
-        <DialogContent className="rounded-2xl bg-card sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="font-display flex items-center gap-2 text-xl">
-              <NotebookPen className="size-4 text-flame" />
-              Coach&rsquo;s notes about you
-            </DialogTitle>
-          </DialogHeader>
-          <div className="coach-prose max-h-[60vh] overflow-y-auto text-[14px] leading-relaxed text-ink">
-            {notes === null ? (
-              <p className="text-ink-soft">Loading…</p>
-            ) : notes === "" ? (
-              <p className="text-ink-soft">
-                Nothing yet — your coach takes notes as you talk and check
-                things off, and uses them to personalize every plan.
-              </p>
-            ) : (
-              <ReactMarkdown>{notes}</ReactMarkdown>
-            )}
-          </div>
-          <p className="font-mono text-[10px] uppercase tracking-widest text-ink-soft">
-            updates automatically after every conversation
-          </p>
-        </DialogContent>
-      </Dialog>
     </>
   );
 });
@@ -449,7 +392,7 @@ function MessageBubble({ message }: { message: LiveMessage }) {
     if (checkin) {
       return (
         <div className="flex justify-end">
-          <span className="inline-flex max-w-[85%] items-center gap-1.5 rounded-full border border-moss/40 bg-moss-soft px-3.5 py-1.5 text-[12.5px] font-medium text-moss">
+          <span className="inline-flex max-w-[85%] items-center gap-1.5 rounded-full border border-mark/40 bg-mark-soft px-3.5 py-1.5 text-[12.5px] font-medium text-mark-deep">
             <CheckCircle2 className="size-3.5 shrink-0" />
             {message.content.slice(CHECKIN_PREFIX.length).replace(/[“”]/g, "")}
           </span>
@@ -472,7 +415,7 @@ function MessageBubble({ message }: { message: LiveMessage }) {
           {message.changes.map((c, i) => (
             <span
               key={i}
-              className="inline-flex w-fit items-center gap-1.5 rounded-full border border-moss/40 bg-moss-soft px-3 py-1 text-[12px] font-medium text-moss"
+              className="inline-flex w-fit items-center gap-1.5 rounded-full border border-mark/40 bg-mark-soft px-3 py-1 text-[12px] font-medium text-mark-deep"
             >
               <Wrench className="size-3" />
               {c}
@@ -514,7 +457,7 @@ function AttachmentView({ att }: { att: ChatAttachment }) {
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-[12.5px] text-ink-soft hover:text-flame"
+      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-[12.5px] text-ink-soft hover:text-ink"
     >
       {att.kind === "file" ? (
         <FileText className="size-3.5" />

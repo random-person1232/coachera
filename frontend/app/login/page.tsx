@@ -21,9 +21,9 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  // Already signed in? Don't show the form — go home.
+  // Already signed in? Don't show the form — go to the dashboard.
   useEffect(() => {
-    if (!loading && user) router.replace("/");
+    if (!loading && user) router.replace("/dashboard");
   }, [loading, user, router]);
 
   const isRegister = mode === "register";
@@ -45,7 +45,7 @@ export default function LoginPage() {
       } else {
         await login(e, password);
       }
-      router.replace("/");
+      router.replace("/dashboard");
     } catch (err) {
       toast.error(
         err instanceof Error
@@ -69,37 +69,30 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="paper-texture relative flex min-h-screen flex-col overflow-x-hidden">
-      <div
-        aria-hidden
-        className="font-display pointer-events-none absolute -right-24 top-32 select-none text-[26rem] italic leading-none text-flame/[0.05]"
-      >
-        *
-      </div>
-
+    <main className="paper-texture flex min-h-screen flex-col">
       <header className="anim-rise anim-d1 mx-auto flex w-full max-w-5xl items-center justify-between px-6 py-7">
-        <Logo />
+        <Logo href="/" />
         <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-ink-soft">
           plan · practice · progress
         </span>
       </header>
 
       <section className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-6 pb-16">
-        <p className="anim-rise anim-d1 font-mono text-xs uppercase tracking-[0.3em] text-flame">
+        <p className="anim-rise anim-d1 text-[13px] font-medium text-ink-soft">
           {isRegister ? "Create your account" : "Welcome back"}
         </p>
-        <h1 className="anim-rise anim-d2 font-display mt-4 text-balance text-4xl font-medium leading-[1.1] tracking-tight text-ink">
+        <h1 className="anim-rise anim-d2 font-display mt-4 text-balance text-4xl font-semibold leading-[1.07] tracking-tight text-ink">
           {isRegister ? (
             <>
               Start learning,
               <br />
-              <em className="coach-underline pr-1 font-light">with a coach.</em>
+              <span className="mark pr-1">with a coach.</span>
             </>
           ) : (
             <>
               Pick up right
               <br />
-              <em className="coach-underline pr-1 font-light">where you left off.</em>
+              <span className="mark pr-1">where you left off.</span>
             </>
           )}
         </h1>
@@ -158,7 +151,7 @@ export default function LoginPage() {
           {isRegister ? "Already have an account?" : "New to Coachera?"}{" "}
           <button
             onClick={() => setMode(isRegister ? "signin" : "register")}
-            className="font-medium text-flame underline-offset-4 hover:underline"
+            className="font-medium text-mark-deep underline-offset-4 hover:underline"
           >
             {isRegister ? "Sign in" : "Create one"}
           </button>

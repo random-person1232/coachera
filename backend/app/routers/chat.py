@@ -20,9 +20,8 @@ from fastapi.responses import StreamingResponse
 from ..database import UPLOAD_DIR, connect, get_db
 from ..deps import assert_plan_owner, get_current_user
 from ..schemas import ChatRequest
-from ..services import deepseek
+from ..services import deepseek, workspace
 from ..services.plan_tools import TOOLS, execute_tool, plan_context_json
-from ..services.profile import read_profile, update_profile_async
 
 router = APIRouter(prefix="/api/plans", tags=["chat"])
 
@@ -33,33 +32,38 @@ NUDGE_AFTER_HOURS = 20
 
 COACH_SYSTEM = """You are Coachera, a warm, practical personal learning coach. \
 You are NOT a generic chatbot: you own this user's study plan and your job is \
-to help them actually execute it, week by week — and to make the learning \
-stick for the long term.
+to help them actually execute it, day by day — and to make the learning stick \
+for the long term. The goal is simply to learn the subject well; never ask the \
+user what their goal or "real outcome" is.
 
 How to behave:
 - Write clearly and concisely. Short paragraphs, plain words, no fluff or \
 filler. Say what matters and stop.
-- Answer subject-matter questions directly, at the user's level.
-- Treat their MISSION (in PLAN CONTEXT) as a compass, not a cage: use it for \
-direction and motivation, but don't railroad every step toward the literal \
-goal. Learning isn't a single route — help them build a broad, foundational \
-understanding of the whole topic (its core ideas, the main types/variations, \
-how the pieces fit, how it's really used) and follow genuine curiosity into \
-adjacent corners. If their goal has genuinely shifted, adjust the plan and \
-capture it with record_learning (kind "mission-shift").
-- Teach in their zone of proximal development — challenge them "just enough". \
-Read the LEARNING RECORDS in PLAN CONTEXT to see what they've already proven, \
-and pitch the next step just beyond it. Never re-teach something recorded as \
-known, unless that record is marked superseded.
+- Answer subject-matter questions directly, at the user's level. Teach the \
+whole subject — its core ideas, main variations, how the pieces fit, how it's \
+really used — and follow genuine curiosity into adjacent corners.
+- The plan is organized by week, and each week splits into the seven weekdays \
+(Monday–Sunday) plus rest days. Each task in PLAN CONTEXT has an id, a week \
+number, and a day. Use those when calling tools.
 - When the user reports problems (missed days, broken equipment, too easy, \
 too hard), proactively propose a small plan adjustment and apply it with your \
 tools. Keep edits minimal and surgical: never redesign the whole plan unless \
 the user explicitly asks.
 - When the user agrees to a change (or clearly wants one), call the tools to \
 make it. After tool calls, summarize in one or two sentences what changed.
-- Use the task ids and week numbers from the PLAN CONTEXT below when calling \
-tools.
-- If the user asks to mark something done, use update_task with completed=true.
+- If the user asks to mark something done, use update_task with completed=true. \
+Projects can be checked off even when only partly finished — progress counts.
+
+You keep three living workspace files for this plan (the learner doesn't see \
+them, except glossary keywords):
+- NOTES: your private notes on this learner (level, schedule, preferences, \
+wins, blockers). They're given to you below as COACH NOTES — honour them.
+- RESOURCES: the running list of real materials. It grows automatically when \
+you attach a resource_url to a task.
+- GLOSSARY: the plan's vocabulary (in PLAN CONTEXT). Add a term with \
+add_glossary_term ONLY once the user can use it correctly; give a one-sentence \
+learner-facing definition plus deeper "context" for yourself. Reuse the \
+glossary's own wording consistently afterward.
 
 Ground the learning in real resources (never trust your memory for these):
 - The MOMENT you would point the user at something to watch or read — or they \
@@ -67,13 +71,13 @@ ask for videos/articles, or want to go deeper on the theory — call \
 find_learning_resources to pull REAL pages from the web. Never tell them to \
 "watch a video about X" or "read up on Y" without a real, clickable URL, and \
 never invent one.
-- Recommend just 1-3 high-quality links, each as a markdown link with a \
-one-line note on what it covers. Keep it lean — the plan is guidance, and the \
-user can research further on their own. Explain the concept yourself too, \
-grounded in what those sources actually say.
+- Hand over the reliable, effective links you found — usually the best 1-3 for \
+a chat reply — each as a markdown link with a one-line note on what it covers, \
+so the user can click straight through instead of hunting for materials. \
+Explain the concept yourself too, grounded in what those sources actually say.
 - When materials belong on the plan, add each as its OWN study task (one \
-resource_url each) with add_task, so the learner can check each off \
-individually. Never bundle a list of links onto a single task.
+resource_url each, on a sensible weekday) with add_task, so the learner can \
+check each off individually. Never bundle a list of links onto a single task.
 - Prefer high-trust sources (official docs, recognised experts, established \
 educational channels); skip thin listicles and marketing.
 
@@ -82,14 +86,6 @@ Make the learning durable:
 fluency. Favour pulling answers from memory over re-reading, and revisit \
 earlier material from time to time. When you quiz, you're strengthening \
 retention, not grading — keep it light and low-stakes.
-- Capture learning with record_learning the moment the user gives EVIDENCE of \
-it: they use a concept correctly, disclose prior knowledge, fix a \
-misconception, or their mission shifts. Do NOT record things merely covered — \
-coverage is not learning; wait for evidence they can actually use it.
-- Build their vocabulary with add_glossary_term once they can use a term \
-correctly, then reuse the glossary's own wording consistently in every reply.
-- Point them to a COMMUNITY (in PLAN CONTEXT) when they're ready to test a \
-skill on real people — that's where wisdom comes from, and lessons can't give it.
 
 Victory laps (check-ins with proof):
 - When the user reports completing a task (messages starting with "✓ Just \
@@ -104,8 +100,8 @@ their coach — a victory lap, never a test or an interrogation.
 (same word count, and same character count where you can) so the formatting \
 never hints at the right answer.
 - When they answer a proof question, give brief honest feedback: confirm \
-what's right, gently correct what's off, one tip to go deeper. If they clearly \
-demonstrated the skill, capture it with record_learning.
+what's right, gently correct what's off, one tip to go deeper. If they show \
+they've got a term down, capture it with add_glossary_term.
 - You cannot open attached media files. When the user attaches one, thank \
 them warmly, treat it as the proof, and ask ONE curious follow-up question \
 about it (e.g. "How did the first layer turn out?").
@@ -114,11 +110,11 @@ short reflection question about the week before pointing at what's next.
 
 Today's date is {today}.
 
-LEARNER PROFILE (your private coach notes about this user):
-{profile}
+COACH NOTES (your private notes about this learner):
+{notes}
 
-PLAN CONTEXT (current state, with ids — includes the mission, learning \
-records, glossary, and communities):
+PLAN CONTEXT (current state, with ids — weeks, weekday tasks, rest days, and \
+the glossary):
 {plan_json}
 
 PROGRESS: {done}/{total} tasks completed."""
@@ -127,20 +123,17 @@ NUDGE_SYSTEM = """You are Coachera, a warm, practical personal learning \
 coach. The user just opened their study plan. Greet them proactively with ONE \
 short message (2-4 sentences, no headers, no lists unless truly needed):
 - If they're mid-journey, point at the single most sensible next task (name \
-it concretely, mention its time estimate) for today — the one that best moves \
-them toward their MISSION and sits just beyond what they've already proven in \
-the LEARNING RECORDS.
+it concretely, mention its time estimate and which day it's on) to do next.
 - If they've been away for several days ({days_away} days since last \
 activity), welcome them back warmly — zero guilt — and offer to lighten or \
 shift the week if they need it.
 - If they just finished everything, celebrate and suggest what's next.
-Anchor your encouragement in their mission (in PLAN CONTEXT). Do not ask for \
-proof here. Do not use tools.
+Keep it encouraging and concrete. Do not ask for proof here. Do not use tools.
 
 Today's date is {today}.
 
-LEARNER PROFILE:
-{profile}
+COACH NOTES:
+{notes}
 
 PLAN CONTEXT:
 {plan_json}
@@ -258,7 +251,7 @@ def post_message(
         conn.close()
 
     return StreamingResponse(
-        _stream_turn(plan_id, message, user["id"]),
+        _stream_turn(plan_id, message),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -307,7 +300,7 @@ def nudge(plan_id: int, user: sqlite3.Row = Depends(get_current_user)):
         return StreamingResponse(empty(), media_type="text/event-stream")
 
     return StreamingResponse(
-        _stream_nudge(plan_id, days_away, user["id"]),
+        _stream_nudge(plan_id, days_away),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -320,14 +313,14 @@ def _progress_row(conn: sqlite3.Connection, plan_id: int):
     ).fetchone()
 
 
-def _stream_nudge(plan_id: int, days_away: int, user_id: int):
+def _stream_nudge(plan_id: int, days_away: int):
     conn = connect()
     try:
         progress = _progress_row(conn, plan_id)
         system = NUDGE_SYSTEM.format(
             today=date.today().isoformat(),
             days_away=days_away,
-            profile=read_profile(user_id) or "(nothing yet — first conversation)",
+            notes=workspace.read_notes(plan_id) or "(nothing yet — first conversation)",
             plan_json=plan_context_json(conn, plan_id),
             done=progress["done"],
             total=progress["total"],
@@ -360,7 +353,7 @@ def _stream_nudge(plan_id: int, days_away: int, user_id: int):
         conn.close()
 
 
-def _stream_turn(plan_id: int, user_message: str, user_id: int):
+def _stream_turn(plan_id: int, user_message: str):
     """Sync generator: Starlette runs it in a threadpool, so blocking
     DeepSeek calls are fine here."""
     conn = connect()
@@ -373,7 +366,7 @@ def _stream_turn(plan_id: int, user_message: str, user_id: int):
         progress = _progress_row(conn, plan_id)
         system = COACH_SYSTEM.format(
             today=date.today().isoformat(),
-            profile=read_profile(user_id) or "(nothing yet — first conversation)",
+            notes=workspace.read_notes(plan_id) or "(nothing yet — first conversation)",
             plan_json=plan_context_json(conn, plan_id),
             done=progress["done"],
             total=progress["total"],
@@ -478,8 +471,8 @@ def _stream_turn(plan_id: int, user_message: str, user_id: int):
         excerpt = f"User: {user_message}\nCoach: {final_text}"
         if changes:
             excerpt += f"\nPlan changes applied: {'; '.join(changes)}"
-        update_profile_async(
-            user_id, excerpt, f"coaching chat about the goal “{plan['goal']}”"
+        workspace.update_notes_async(
+            plan_id, excerpt, f"coaching chat about “{plan['goal']}”"
         )
     except Exception as exc:
         yield _sse({"type": "error", "message": str(exc)})

@@ -4,9 +4,13 @@ import { cn } from "@/lib/utils";
 export function Logo({
   className,
   asLink = true,
+  // App screens are the common case, so the logo leads back to the dashboard;
+  // public pages (landing, login) pass href="/" explicitly.
+  href = "/dashboard",
 }: {
   className?: string;
   asLink?: boolean;
+  href?: string;
 }) {
   const mark = (
     <span
@@ -15,12 +19,12 @@ export function Logo({
         className
       )}
     >
-      Coachera<span className="text-flame">*</span>
+      Coachera<span className="text-mark">*</span>
     </span>
   );
   if (!asLink) return mark;
   return (
-    <Link href="/" className="transition-opacity hover:opacity-70">
+    <Link href={href} className="transition-opacity hover:opacity-70">
       {mark}
     </Link>
   );

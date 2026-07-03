@@ -26,7 +26,14 @@ def patch_task(
     assert_plan_owner(conn, task["plan_id"], user["id"])
     fields, values = [], []
     data = body.model_dump(exclude_unset=True)
-    for col in ("title", "description", "kind", "resource_url", "estimated_minutes"):
+    for col in (
+        "title",
+        "description",
+        "kind",
+        "resource_url",
+        "estimated_minutes",
+        "day_index",
+    ):
         if col in data:
             if col == "kind" and data[col] not in VALID_KINDS:
                 raise HTTPException(400, f"kind must be one of {VALID_KINDS}")
@@ -81,7 +88,8 @@ def create_task(
     ).fetchone()["n"]
     cur = conn.execute(
         """INSERT INTO tasks (week_id, plan_id, order_index, title, description,
-           kind, resource_url, estimated_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+           kind, resource_url, estimated_minutes, day_index)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             week_id,
             week["plan_id"],
@@ -91,6 +99,7 @@ def create_task(
             body.kind,
             body.resource_url,
             body.estimated_minutes,
+            body.day_index,
         ),
     )
     touch_plan(conn, week["plan_id"])

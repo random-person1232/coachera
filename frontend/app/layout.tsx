@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
-import { Albert_Sans, Fraunces, Spline_Sans_Mono } from "next/font/google";
+import { Albert_Sans, Bricolage_Grotesque, Spline_Sans_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/lib/auth";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
-const fraunces = Fraunces({
-  variable: "--font-fraunces",
+// Display: a soft-terminal grotesque — identity without serifs.
+const bricolage = Bricolage_Grotesque({
+  variable: "--font-bricolage",
   subsets: ["latin"],
-  style: ["normal", "italic"],
 });
 
 const albert = Albert_Sans({
@@ -15,15 +16,29 @@ const albert = Albert_Sans({
   subsets: ["latin"],
 });
 
+// Mono is reserved for data (dates, counts, the streak) — not decoration.
 const splineMono = Spline_Sans_Mono({
   variable: "--font-spline",
   subsets: ["latin"],
 });
 
 export const metadata: Metadata = {
-  title: "Coachera — your personal learning coach",
-  description:
-    "Coachera builds a personalized study plan for any goal, then coaches you through it week by week.",
+  // Absolute base for OG/canonical URLs — set NEXT_PUBLIC_SITE_URL in prod.
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: SITE_TITLE,
+    template: `%s · ${SITE_NAME}`,
+  },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  openGraph: {
+    siteName: SITE_NAME,
+    type: "website",
+    url: "/",
+  },
+  twitter: {
+    card: "summary_large_image",
+  },
 };
 
 export default function RootLayout({
@@ -34,7 +49,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${fraunces.variable} ${albert.variable} ${splineMono.variable} h-full antialiased`}
+      className={`${bricolage.variable} ${albert.variable} ${splineMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col grain">
         <AuthProvider>{children}</AuthProvider>

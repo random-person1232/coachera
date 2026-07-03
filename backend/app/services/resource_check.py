@@ -39,7 +39,7 @@ _LLM_CHUNK = 10  # resources judged per DeepSeek call
 # Replacement search (find a real link when the AI's link doesn't check out).
 _DDG_URL = "https://html.duckduckgo.com/html/"  # keyless HTML search endpoint
 _SEARCH_CANDIDATES = 4  # candidate links fetched per bad resource
-_MAX_REPLACEMENTS = 10  # cap search+judge cycles per plan (bounds latency/cost)
+_MAX_REPLACEMENTS = 24  # cap search+judge cycles per plan (bounds latency/cost)
 
 # How a fetch turned out — internal to this module.
 _DEAD = "dead"  # unresolvable / 404 / internal target -> drop without asking the LLM
@@ -192,6 +192,8 @@ def _web_search(query: str, n: int) -> list[str]:
 def _build_query(task: dict, topic: str) -> str:
     anchor = str(task.get("title") or task.get("description") or "").strip()
     query = f"{anchor} {topic}".strip() if topic else anchor
+    if query:
+        query = f"{query} best recommended tutorial or guide"
     return query[:200]
 
 
@@ -242,11 +244,12 @@ def vet_plan_resources(data: dict, topic: str = "") -> dict:
     found via web search where possible, and nulled otherwise. Mutates `data` in
     place. `topic` (e.g. the plan goal) sharpens replacement searches. Returns
     {"checked", "replaced", "dropped"} for logging."""
+    from .resources import iter_tasks
+
     tasks = [
         t
-        for w in data.get("weeks", [])
-        for t in (w.get("tasks") or [])
-        if isinstance(t, dict) and str(t.get("resource_url") or "").strip()
+        for t in iter_tasks(data)
+        if str(t.get("resource_url") or "").strip()
     ]
     stats = {"checked": len(tasks), "replaced": 0, "dropped": 0}
     if not tasks:
@@ -285,10 +288,15 @@ def vet_plan_resources(data: dict, topic: str = "") -> dict:
         try:
             verdicts = deepseek.verify_resources(items)
         except Exception:
-            continue  # leave this chunk's links as-is if the judgment call fails
+            verdicts = {}  # judgment failed — distrust every link in this chunk
         for i, (task, _disposition, _excerpt) in enumerate(chunk):
             verdict = verdicts.get(i)
-            if verdict and not verdict["valid"]:
+            # The generator's links are best-effort guesses now (it only FLAGS
+            # which tasks want one), so keep a link ONLY when the judge explicitly
+            # blessed it. Anything unjudged (call failed / index omitted) or
+            # rejected goes to the bad pile to be replaced via search or dropped —
+            # a missing link is better than a wrong one.
+            if not (verdict and verdict["valid"]):
                 bad.append(task)
 
     # 4. for each bad link, try a grounded replacement (capped), else null it

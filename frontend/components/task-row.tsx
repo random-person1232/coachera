@@ -6,11 +6,19 @@ import { toast } from "sonner";
 import { api, type Task } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+// Kind is signalled by weight, not hue — only the mini-project (the week's
+// deliverable) earns the amber mark. Keeps the palette near-monochrome.
 const KIND_STYLES: Record<Task["kind"], { label: string; chip: string }> = {
-  study: { label: "Study", chip: "bg-moss-soft text-moss" },
-  practice: { label: "Practice", chip: "bg-gold-soft text-gold" },
-  project: { label: "Mini-project", chip: "bg-flame text-primary-foreground" },
-  resource: { label: "Setup", chip: "bg-paper-deep text-ink-soft" },
+  study: { label: "Study", chip: "bg-paper-deep text-ink-soft" },
+  practice: {
+    label: "Practice",
+    chip: "text-ink-soft ring-1 ring-inset ring-line",
+  },
+  project: {
+    label: "Mini-project",
+    chip: "bg-mark-soft text-mark-deep ring-1 ring-inset ring-mark/30",
+  },
+  resource: { label: "Setup", chip: "text-ink-soft/70" },
 };
 
 /** A clean label for a resource link — the domain, so the sub-text reads like
@@ -68,18 +76,23 @@ export function TaskRow({
     <div
       className={cn(
         "group/task flex items-start gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-paper/70",
-        task.kind === "project" && "border border-flame/25 bg-flame-soft/40 hover:bg-flame-soft/60"
+        task.kind === "project" && "border border-mark/25 bg-mark-soft/40 hover:bg-mark-soft/60"
       )}
     >
       <button
         onClick={toggle}
         disabled={busy}
         aria-label={task.completed ? "Mark as not done" : "Mark as done"}
+        title={
+          task.kind === "project" && !task.completed
+            ? "Check it off even if you only finished part of it"
+            : undefined
+        }
         className={cn(
           "mt-0.5 flex size-[22px] shrink-0 items-center justify-center rounded-md border-2 transition-all",
           task.completed
-            ? "border-moss bg-moss"
-            : "border-input bg-card hover:border-moss"
+            ? "border-mark bg-mark"
+            : "border-input bg-card hover:border-mark"
         )}
       >
         <svg
@@ -92,7 +105,7 @@ export function TaskRow({
           <path
             d="M2 7.5L5.5 11L12 3"
             fill="none"
-            stroke="#fff"
+            stroke="#2a2012"
             strokeWidth="2.4"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -105,7 +118,7 @@ export function TaskRow({
           <span
             className={cn(
               "text-[14.5px] font-medium leading-snug text-ink transition-all",
-              task.completed && "text-ink-soft/70 line-through decoration-moss/60"
+              task.completed && "mark-done"
             )}
           >
             {task.title}
@@ -140,7 +153,7 @@ export function TaskRow({
             href={task.resource_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-1 inline-flex max-w-full items-center gap-1 text-[12.5px] font-medium text-flame underline-offset-2 hover:underline"
+            className="mt-1 inline-flex max-w-full items-center gap-1 text-[12.5px] font-medium text-mark-deep underline-offset-2 hover:underline"
           >
             <ExternalLink className="size-3 shrink-0" />
             <span className="truncate">{resourceLabel(task.resource_url)}</span>
@@ -159,7 +172,7 @@ export function TaskRow({
         <button
           onClick={remove}
           aria-label="Delete task"
-          className="rounded-md p-1.5 text-ink-soft/60 transition-colors hover:bg-flame-soft hover:text-destructive"
+          className="rounded-md p-1.5 text-ink-soft/60 transition-colors hover:bg-destructive/10 hover:text-destructive"
         >
           <Trash2 className="size-3.5" />
         </button>

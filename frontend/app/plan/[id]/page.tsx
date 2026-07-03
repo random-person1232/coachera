@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -16,11 +16,13 @@ import { Logo } from "@/components/logo";
 import { GeneratingScreen } from "@/components/generating";
 import { ProgressRing } from "@/components/progress-ring";
 import { WeekCard } from "@/components/week-card";
-import { FieldNotes } from "@/components/field-notes";
+import { ContributionGrid } from "@/components/contribution-grid";
+import { GlossaryPanel } from "@/components/glossary-panel";
 import { ChatPanel, type ChatPanelHandle } from "@/components/chat-panel";
 import { TaskDialog, type TaskDialogState } from "@/components/task-dialog";
 import { WeekDialog, type WeekDialogState } from "@/components/week-dialog";
 import { api, downloadExport, type Task, type Week } from "@/lib/api";
+import { dayKey, planDayStatuses, type DayInfo } from "@/lib/days";
 import { usePlan } from "@/lib/use-plan";
 import { useRequireAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -46,9 +48,39 @@ export default function PlanPage() {
     open: false,
     planId,
   });
+  // Which day a calendar square last pointed at — drives open + scroll. The
+  // nonce makes clicking the same square again re-trigger the scroll.
+  const [focus, setFocus] = useState<{ key: string; nonce: number }>({
+    key: "",
+    nonce: 0,
+  });
+
+  // One status pass shared by the calendar grid and the per-week day rows, so
+  // colours and the secret free day always agree across both.
+  const dayInfo = useMemo(
+    () => planDayStatuses(plan?.weeks ?? []),
+    [plan?.weeks]
+  );
+
+  const selectDay = useCallback(
+    (weekId: number, dayIndex: number, info: DayInfo) => {
+      if (info.isFree) {
+        toast("Surprise — it's a FREE DAY! 🎉", {
+          description:
+            "Nothing scheduled today. Rest, wander, or get ahead — your call.",
+        });
+      }
+      setFocus((f) => ({ key: dayKey(weekId, dayIndex), nonce: f.nonce + 1 }));
+    },
+    []
+  );
 
   useEffect(() => {
-    if (plan && (plan.status === "preparing" || plan.status === "onboarding")) {
+    // Every pre-active step lives on the onboarding route.
+    if (
+      plan &&
+      ["onboarding", "outlining", "outline"].includes(plan.status)
+    ) {
       router.replace(`/plan/${plan.id}/onboarding`);
     }
   }, [plan, router]);
@@ -67,8 +99,8 @@ export default function PlanPage() {
       <GeneratingScreen
         title="Building your study plan"
         lines={[
-          "Clarifying your mission…",
-          "Sketching weekly themes…",
+          "Laying out your weekdays…",
+          "Sizing tasks to your schedule…",
           "Curating learning resources…",
           "Designing your mini-projects…",
         ]}
@@ -143,23 +175,18 @@ export default function PlanPage() {
 
         <section className="anim-rise flex flex-col items-start justify-between gap-6 py-4 sm:flex-row sm:items-center">
           <div className="min-w-0">
-            <p className="font-mono text-[11px] uppercase tracking-[0.25em] text-flame">
+            <p className="text-[12px] font-medium uppercase tracking-[0.16em] text-ink-soft">
               {plan.goal}
             </p>
             <h1 className="font-display mt-2 text-balance text-3xl font-medium leading-tight tracking-tight text-ink sm:text-4xl">
               {plan.title ?? plan.goal}
             </h1>
-            {plan.summary && (
-              <p className="mt-3 max-w-xl text-[14.5px] leading-relaxed text-ink-soft">
-                {plan.summary}
-              </p>
-            )}
             <div className="mt-4 flex flex-wrap gap-2 font-mono text-[11px] uppercase tracking-wider text-ink-soft">
               <span className="rounded-full border border-border bg-card px-3 py-1">
                 {plan.total_weeks ?? plan.weeks.length} weeks
               </span>
               {progress.streak_days >= 2 && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-flame/40 bg-flame-soft px-3 py-1 text-flame">
+                <span className="inline-flex items-center gap-1 rounded-full border border-mark/40 bg-mark-soft px-3 py-1 text-mark-deep">
                   <Flame className="size-3" />
                   {progress.streak_days}-day streak
                 </span>
@@ -175,16 +202,26 @@ export default function PlanPage() {
         </section>
 
         {allDone && (
-          <div className="anim-rise mt-2 flex items-center gap-3 rounded-2xl border border-moss/50 bg-moss-soft px-5 py-4">
-            <PartyPopper className="size-5 shrink-0 text-moss" />
-            <p className="text-[14px] font-medium text-moss">
+          <div className="anim-rise mt-2 flex items-center gap-3 rounded-2xl border border-mark/50 bg-mark-soft px-5 py-4">
+            <PartyPopper className="size-5 shrink-0 text-mark-deep" />
+            <p className="text-[14px] font-medium text-mark-deep">
               Every task checked off — you finished the whole plan. Ask your
               coach what&rsquo;s next!
             </p>
           </div>
         )}
 
-        <div className="mt-8 flex flex-col gap-5">
+        {plan.weeks.length > 0 && (
+          <div className="mt-8">
+            <ContributionGrid
+              weeks={plan.weeks}
+              dayInfo={dayInfo}
+              onSelect={selectDay}
+            />
+          </div>
+        )}
+
+        <div className="mt-6 flex flex-col gap-5">
           {plan.weeks.map((week, i) => (
             <div
               key={week.id}
@@ -193,9 +230,13 @@ export default function PlanPage() {
             >
               <WeekCard
                 week={week}
+                dayInfo={dayInfo}
+                focus={focus}
                 onChanged={refresh}
                 onEditTask={(task: Task) => setTaskDialog({ open: true, task })}
-                onAddTask={(weekId) => setTaskDialog({ open: true, weekId })}
+                onAddTask={(weekId, dayIndex) =>
+                  setTaskDialog({ open: true, weekId, dayIndex })
+                }
                 onEditWeek={(w: Week) =>
                   setWeekDialog({ open: true, planId: plan.id, week: w })
                 }
@@ -219,18 +260,14 @@ export default function PlanPage() {
                 afterWeek: plan.weeks.length,
               })
             }
-            className="flex items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-input bg-card/40 py-5 font-medium text-ink-soft transition-colors hover:border-flame/40 hover:text-flame"
+            className="flex items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-input bg-card/40 py-5 font-medium text-ink-soft transition-colors hover:border-mark/40 hover:text-ink"
           >
             <Plus className="size-4" />
             Add a week
           </button>
         </div>
 
-        <FieldNotes
-          communities={plan.communities}
-          records={plan.learning_records}
-          glossary={plan.glossary}
-        />
+        <GlossaryPanel terms={plan.glossary} />
       </div>
 
       <ChatPanel
@@ -252,7 +289,7 @@ export default function PlanPage() {
         }}
         aria-label="Open coach chat"
         className={cn(
-          "fixed bottom-5 right-5 z-30 flex size-13 items-center justify-center rounded-full bg-flame p-3.5 text-primary-foreground shadow-[0_8px_24px_rgba(205,79,34,0.4)] transition-transform hover:scale-105",
+          "fixed bottom-5 right-5 z-30 flex size-13 items-center justify-center rounded-full bg-mark p-3.5 text-ink shadow-[0_8px_24px_rgba(229,155,46,0.4)] transition-transform hover:scale-105",
           desktopChatOpen ? "lg:hidden" : "lg:flex"
         )}
       >

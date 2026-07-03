@@ -28,8 +28,8 @@ export function GeneratingScreen({
       </header>
       <div className="flex flex-1 flex-col items-center justify-center px-6 pb-24 text-center">
         <div className="relative flex size-24 items-center justify-center">
-          <span className="anim-spin-slow absolute inset-0 rounded-full border border-dashed border-flame/50" />
-          <span className="anim-breathe font-display text-5xl italic text-flame">
+          <span className="anim-spin-slow absolute inset-0 rounded-full border border-dashed border-mark/50" />
+          <span className="anim-breathe font-display text-5xl text-mark">
             *
           </span>
         </div>

@@ -46,32 +46,22 @@ export interface User {
 export type TaskKind = "study" | "practice" | "project" | "resource";
 
 export type PlanStatus =
-  | "preparing"
   | "onboarding"
+  | "outlining"
+  | "outline"
   | "generating"
   | "active"
   | "completed"
   | "failed";
-
-export type ResourceType = "video" | "article" | "course" | "docs";
-
-/** A curated, real learning material attached to a task — a vetted video or
- *  article with a one-line note (teach's RESOURCES.md "Knowledge" entry). */
-export interface Resource {
-  type: ResourceType;
-  title: string;
-  url: string;
-  source: string | null;
-  note: string | null;
-}
 
 export interface Task {
   id: number;
   title: string;
   description: string | null;
   kind: TaskKind;
+  /** 0 = Monday … 6 = Sunday. */
+  day_index: number;
   resource_url: string | null;
-  resources: Resource[];
   estimated_minutes: number | null;
   completed: boolean;
   completed_at: string | null;
@@ -82,6 +72,8 @@ export interface Week {
   week_number: number;
   theme: string;
   summary: string | null;
+  /** Weekday indices (0=Mon … 6=Sun) that are intentional rest days. */
+  rest_days: number[];
   tasks: Task[];
 }
 
@@ -100,42 +92,9 @@ export interface Progress {
   streak_days: number;
 }
 
-/** The structured "why / success / constraints / out-of-scope" that grounds
- *  every teaching decision (Matt Pocock's /teach skill, adapted). */
-export interface Mission {
-  why: string;
-  success: string[];
-  constraints: string;
-  out_of_scope: string;
-}
-
-/** Where the learner tests skills against real people — the "wisdom" leg. */
-export interface Community {
-  name: string;
-  url: string | null;
-  why: string;
-}
-
-export type LearningRecordKind =
-  | "demonstrated"
-  | "prior-knowledge"
-  | "misconception-corrected"
-  | "mission-shift";
-
-/** A decision-grade insight the coach captured when the learner proved
- *  something — drives what gets taught next. */
-export interface LearningRecord {
-  id: number;
-  kind: LearningRecordKind;
-  title: string;
-  insight: string;
-  evidence: string | null;
-  superseded_by: number | null;
-  created_at: string;
-}
-
+/** A glossary keyword the learner can see — term, plain definition, and any
+ *  weaker synonyms to avoid. (The deeper AI-only context is never sent here.) */
 export interface GlossaryTerm {
-  id: number;
   term: string;
   definition: string;
   aliases: string | null;
@@ -158,9 +117,6 @@ export interface Plan {
   error: string | null;
   created_at: string;
   updated_at: string;
-  mission: Mission | null;
-  communities: Community[];
-  learning_records: LearningRecord[];
   glossary: GlossaryTerm[];
   questions: Question[];
   weeks: Week[];
@@ -204,13 +160,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let detail = res.statusText;
     try {
       const body = await res.json();
-      detail = body.detail ?? detail;
+      detail = formatDetail(body.detail) ?? detail;
     } catch {
       /* keep statusText */
     }
     throw new Error(detail);
   }
   return res.json() as Promise<T>;
+}
+
+/** FastAPI returns `detail` as a string for HTTPException, or an array of
+ *  validation-error objects for 422. Render either as a readable message
+ *  (instead of letting an array stringify to "[object Object]"). */
+function formatDetail(detail: unknown): string | null {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((e) => (e && typeof e === "object" ? (e as { msg?: string }).msg : null))
+      .filter(Boolean);
+    return msgs.length ? msgs.join("; ") : null;
+  }
+  return null;
 }
 
 export const api = {
@@ -253,6 +223,13 @@ export const api = {
       body: JSON.stringify({ answers }),
     }),
 
+  // Submit the learner-edited week-topic outline; starts full plan generation.
+  finalizeOutline: (id: number, weeks: { theme: string }[]) =>
+    request<{ ok: boolean; status: PlanStatus }>(`/api/plans/${id}/outline`, {
+      method: "POST",
+      body: JSON.stringify({ weeks }),
+    }),
+
   retry: (id: number) =>
     request<{ ok: boolean }>(`/api/plans/${id}/retry`, { method: "POST" }),
 
@@ -282,6 +259,7 @@ export const api = {
       kind?: TaskKind;
       resource_url?: string;
       estimated_minutes?: number;
+      day_index?: number;
     }
   ) =>
     request<{ ok: boolean; id: number }>(`/api/weeks/${weekId}/tasks`, {
@@ -311,8 +289,6 @@ export const api = {
     request<ChatMessage[]>(`/api/plans/${planId}/chat`),
 
   attachmentUrl: (att: ChatAttachment) => `${API_BASE}${att.url}`,
-
-  getProfile: () => request<{ content: string }>("/api/profile"),
 
   uploadAttachment: async (
     planId: number,

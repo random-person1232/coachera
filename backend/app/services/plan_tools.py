@@ -1,11 +1,22 @@
 """Function-calling tools the AI coach can use to edit a plan, plus their
 executors. Every executor verifies ownership against plan_id so the model can
 never touch another plan's rows.
+
+Tasks live on a weekday (day_index 0=Monday … 6=Sunday); weeks carry a list of
+intentional rest days. The coach's glossary writes go to the per-plan workspace
+file, not a database table.
 """
 import json
 import sqlite3
 
-from . import tavily
+from . import resources, tavily, workspace
+from .workspace import WEEKDAYS
+
+
+_DAY_PROP = {
+    "type": "integer",
+    "description": "Weekday for the task: 0=Monday, 1=Tuesday, … 6=Sunday.",
+}
 
 TOOLS = [
     {
@@ -13,19 +24,20 @@ TOOLS = [
         "function": {
             "name": "add_task",
             "description": (
-                "Add a new task to an existing week of the plan. Give the task a "
-                "short 'description' (one clear sentence, two at most) so it is "
-                "never a bare title. Attach a single 'resource_url' only when one "
-                "specific reading or video is the obvious thing for this task. If "
-                "several materials matter, add them as SEPARATE study tasks (one "
-                "resource_url each) so the learner can check each off on its own — "
-                "never pile a list of links onto one task. Use only real URLs "
-                "from find_learning_resources; never invent one."
+                "Add a new task to a specific weekday of an existing week. Give "
+                "the task a short 'description' (one clear sentence, two at most) "
+                "so it is never a bare title. Attach a single 'resource_url' only "
+                "when one specific reading or video is the obvious thing for this "
+                "task. If several materials matter, add them as SEPARATE study "
+                "tasks (one resource_url each) so the learner can check each off "
+                "on its own. Use only real URLs from find_learning_resources; "
+                "never invent one."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "week_number": {"type": "integer"},
+                    "day": _DAY_PROP,
                     "title": {"type": "string"},
                     "description": {
                         "type": "string",
@@ -47,7 +59,7 @@ TOOLS = [
                         ),
                     },
                 },
-                "required": ["week_number", "title", "kind"],
+                "required": ["week_number", "day", "title", "kind"],
             },
         },
     },
@@ -59,8 +71,8 @@ TOOLS = [
                 "Update fields of an existing task. Only pass the fields that "
                 "should change. Use the task id from the plan context. Set a "
                 "single 'resource_url' (a real link from find_learning_resources) "
-                "when one specific page anchors the task; for several materials, "
-                "add separate study tasks instead of bundling links here."
+                "when one specific page anchors the task. Use 'move_to_day' to "
+                "move it to another weekday, 'move_to_week' for another week."
             ),
             "parameters": {
                 "type": "object",
@@ -78,6 +90,10 @@ TOOLS = [
                     "move_to_week": {
                         "type": "integer",
                         "description": "Move the task to this week number.",
+                    },
+                    "move_to_day": {
+                        "type": "integer",
+                        "description": "Move the task to this weekday (0=Mon … 6=Sun).",
                     },
                 },
                 "required": ["task_id"],
@@ -100,13 +116,21 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "update_week",
-            "description": "Update a week's theme and/or summary.",
+            "description": (
+                "Update a week's theme, summary, and/or its rest days. "
+                "'rest_days' is the full list of weekday indices (0=Mon … 6=Sun) "
+                "that should be rest days — it replaces the existing list."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "week_number": {"type": "integer"},
                     "theme": {"type": "string"},
                     "summary": {"type": "string"},
+                    "rest_days": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                    },
                 },
                 "required": ["week_number"],
             },
@@ -118,7 +142,8 @@ TOOLS = [
             "name": "add_week",
             "description": (
                 "Insert a new week after the given week number (0 = insert at "
-                "the start). Later weeks are renumbered automatically."
+                "the start). Later weeks are renumbered automatically. Place each "
+                "task on a weekday and leave 1-3 rest days."
             ),
             "parameters": {
                 "type": "object",
@@ -126,12 +151,18 @@ TOOLS = [
                     "after_week": {"type": "integer"},
                     "theme": {"type": "string"},
                     "summary": {"type": "string"},
+                    "rest_days": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "description": "Weekday indices with no tasks (0=Mon … 6=Sun).",
+                    },
                     "tasks": {
                         "type": "array",
                         "items": {
                             "type": "object",
                             "properties": {
                                 "title": {"type": "string"},
+                                "day": _DAY_PROP,
                                 "description": {
                                     "type": "string",
                                     "description": (
@@ -152,7 +183,7 @@ TOOLS = [
                                 "estimated_minutes": {"type": "integer"},
                                 "resource_url": {"type": "string"},
                             },
-                            "required": ["title", "kind"],
+                            "required": ["title", "day", "kind"],
                         },
                     },
                 },
@@ -178,74 +209,27 @@ TOOLS = [
     {
         "type": "function",
         "function": {
-            "name": "record_learning",
-            "description": (
-                "Capture a durable learning record when the user DEMONSTRATES "
-                "understanding (with evidence), discloses prior knowledge, "
-                "corrects a misconception, or shifts their mission. This is "
-                "decision-grade memory that shapes what you teach next — not a "
-                "journal. Do NOT record material merely covered; wait for "
-                "evidence the user can actually use the concept."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "kind": {
-                        "type": "string",
-                        "enum": [
-                            "demonstrated",
-                            "prior-knowledge",
-                            "misconception-corrected",
-                            "mission-shift",
-                        ],
-                    },
-                    "title": {
-                        "type": "string",
-                        "description": "Short title of what is now known.",
-                    },
-                    "insight": {
-                        "type": "string",
-                        "description": (
-                            "1-3 sentences: what was learned (or established) "
-                            "and why it changes what to teach next."
-                        ),
-                    },
-                    "evidence": {
-                        "type": "string",
-                        "description": (
-                            "How they demonstrated it — a question answered, a "
-                            "photo shared, prior experience cited."
-                        ),
-                    },
-                    "supersedes": {
-                        "type": "integer",
-                        "description": (
-                            "Id of an earlier learning record this corrects or "
-                            "replaces, if any."
-                        ),
-                    },
-                },
-                "required": ["kind", "title", "insight"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
             "name": "add_glossary_term",
             "description": (
-                "Add a term to the plan's glossary — ONLY once the user can use "
-                "it correctly (compressing a concept into a tight definition is "
-                "itself evidence of understanding). Keep the definition to 1-2 "
-                "sentences describing what the term IS. Be opinionated: when "
-                "several words mean the same thing, define the best one and put "
-                "the weaker synonyms in 'aliases' as words to avoid."
+                "Add or refine a term in the plan's glossary — ONLY once the user "
+                "can use it correctly (compressing a concept into a tight "
+                "definition is itself evidence of understanding). The "
+                "'definition' is one short, plain sentence the learner sees. Put "
+                "deeper nuance (common confusions, how it connects) in 'context', "
+                "which only you read. Use 'aliases' for weaker synonyms to avoid."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "term": {"type": "string"},
-                    "definition": {"type": "string"},
+                    "definition": {
+                        "type": "string",
+                        "description": "One plain sentence the learner sees.",
+                    },
+                    "context": {
+                        "type": "string",
+                        "description": "Deeper nuance for the coach only. Optional.",
+                    },
                     "aliases": {
                         "type": "string",
                         "description": (
@@ -262,17 +246,21 @@ TOOLS = [
         "function": {
             "name": "find_learning_resources",
             "description": (
-                "Search the live web for real, high-quality learning materials "
-                "(videos and articles) on a topic. Call this BEFORE telling the "
-                "user to 'watch a video' or 'read about' something — never "
-                "recommend a resource without a real URL, and never invent one. "
-                "Use it whenever the user wants to learn the theory behind a "
-                "concept, asks for articles/videos, or you need to ground your "
-                "own explanation in current sources. Returns real pages with "
-                "title, URL, and a content snippet; recommend the best 1-3 with "
-                "clickable markdown links and one-line notes. To save them onto "
-                "the plan, add each as its OWN study task (one resource_url each) "
-                "so the learner can check each off — never bundle a list."
+                "Search the live web for the learning materials people actually "
+                "recommend for a topic — the best videos/courses, the best "
+                "guides/docs, and the Reddit/forum consensus, pooled together. "
+                "Call this BEFORE telling the user to 'watch a video' or 'read "
+                "about' something — never recommend a resource without a real "
+                "URL, and never invent one. Use it whenever the user wants to "
+                "learn the theory behind a concept, asks for articles/videos, or "
+                "you need to ground your own explanation in current sources. "
+                "Returns real pages with title, URL, medium, source, a "
+                "'community' flag (true = a forum/Reddit page that recommends "
+                "materials), and a content snippet; recommend the best 1-3 "
+                "reliable, effective ones with clickable markdown links and "
+                "one-line notes. To save them onto the plan, add each as its OWN "
+                "study task (one resource_url each) so the learner can check each "
+                "off — never bundle a list."
             ),
             "parameters": {
                 "type": "object",
@@ -296,13 +284,6 @@ TOOLS = [
     },
 ]
 
-_RECORD_KINDS = (
-    "demonstrated",
-    "prior-knowledge",
-    "misconception-corrected",
-    "mission-shift",
-)
-
 
 def _week_by_number(conn: sqlite3.Connection, plan_id: int, week_number: int):
     return conn.execute(
@@ -317,52 +298,6 @@ def _next_order_index(conn: sqlite3.Connection, week_id: int) -> int:
         (week_id,),
     ).fetchone()
     return row["n"]
-
-
-_RESOURCE_TYPES = ("video", "article", "course", "docs")
-
-
-def clean_resources(raw) -> list[dict]:
-    """Validate/normalize a curated resource list into at most 5 clean entries
-    of {type, title, url, source, note}. Drops anything without a real URL and
-    title. Used both when persisting model output and when reading it back."""
-    if not isinstance(raw, list):
-        return []
-    out: list[dict] = []
-    for item in raw:
-        if not isinstance(item, dict):
-            continue
-        url = str(item.get("url") or "").strip()
-        title = str(item.get("title") or "").strip()
-        if not url.startswith(("http://", "https://")) or not title:
-            continue
-        rtype = str(item.get("type") or "article").strip().lower()
-        if rtype not in _RESOURCE_TYPES:
-            rtype = "article"
-        out.append(
-            {
-                "type": rtype,
-                "title": title[:200],
-                "url": url,
-                "source": str(item.get("source") or "").strip()[:120],
-                "note": str(item.get("note") or "").strip()[:300],
-            }
-        )
-        if len(out) >= 5:
-            break
-    return out
-
-
-def resources_of(task_row: sqlite3.Row) -> list[dict]:
-    """Parse the curated resources stored on a task row (empty list if none)."""
-    keys = task_row.keys()
-    raw = task_row["resources_json"] if "resources_json" in keys else None
-    if not raw:
-        return []
-    try:
-        return clean_resources(json.loads(raw))
-    except (json.JSONDecodeError, TypeError):
-        return []
 
 
 def execute_tool(
@@ -383,10 +318,12 @@ def _dispatch(conn: sqlite3.Connection, plan_id: int, name: str, args: dict) -> 
         week = _week_by_number(conn, plan_id, int(args["week_number"]))
         if not week:
             return {"ok": False, "error": f"Week {args['week_number']} not found"}
+        day = workspace.clamp_day(args.get("day"))
+        resource_url = args.get("resource_url") or None
         conn.execute(
             """INSERT INTO tasks (week_id, plan_id, order_index, title,
-               description, kind, resource_url, estimated_minutes)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+               description, kind, resource_url, estimated_minutes, day_index)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 week["id"],
                 plan_id,
@@ -394,13 +331,21 @@ def _dispatch(conn: sqlite3.Connection, plan_id: int, name: str, args: dict) -> 
                 args["title"],
                 args.get("description"),
                 args.get("kind", "study"),
-                args.get("resource_url"),
+                resource_url,
                 args.get("estimated_minutes"),
+                day,
             ),
         )
+        if resource_url:
+            workspace.append_resource(
+                plan_id, args["title"], resource_url, args.get("description") or ""
+            )
         return {
             "ok": True,
-            "summary": f"Added task “{args['title']}” to Week {week['week_number']}",
+            "summary": (
+                f"Added task “{args['title']}” to Week {week['week_number']}, "
+                f"{WEEKDAYS[day]}"
+            ),
         }
 
     if name == "update_task":
@@ -415,6 +360,9 @@ def _dispatch(conn: sqlite3.Connection, plan_id: int, name: str, args: dict) -> 
             if col in args and args[col] is not None:
                 fields.append(f"{col} = ?")
                 values.append(args[col])
+        if "move_to_day" in args and args["move_to_day"] is not None:
+            fields.append("day_index = ?")
+            values.append(workspace.clamp_day(args["move_to_day"]))
         if "completed" in args and args["completed"] is not None:
             if args["completed"]:
                 fields.append("completed = 1")
@@ -432,6 +380,13 @@ def _dispatch(conn: sqlite3.Connection, plan_id: int, name: str, args: dict) -> 
             values.append(_next_order_index(conn, week["id"]))
         if not fields:
             return {"ok": False, "error": "No fields to update"}
+        if args.get("resource_url"):
+            workspace.append_resource(
+                plan_id,
+                args.get("title") or task["title"],
+                args["resource_url"],
+                args.get("description") or task["description"] or "",
+            )
         values.extend([int(args["task_id"]), plan_id])
         conn.execute(
             f"UPDATE tasks SET {', '.join(fields)} WHERE id = ? AND plan_id = ?",
@@ -458,6 +413,9 @@ def _dispatch(conn: sqlite3.Connection, plan_id: int, name: str, args: dict) -> 
             if col in args and args[col] is not None:
                 fields.append(f"{col} = ?")
                 values.append(args[col])
+        if "rest_days" in args and args["rest_days"] is not None:
+            fields.append("rest_days_json = ?")
+            values.append(workspace.dump_rest_days(args["rest_days"]))
         if not fields:
             return {"ok": False, "error": "No fields to update"}
         values.append(week["id"])
@@ -472,15 +430,22 @@ def _dispatch(conn: sqlite3.Connection, plan_id: int, name: str, args: dict) -> 
             (plan_id, after),
         )
         cur = conn.execute(
-            "INSERT INTO weeks (plan_id, week_number, theme, summary) VALUES (?, ?, ?, ?)",
-            (plan_id, after + 1, args["theme"], args.get("summary")),
+            """INSERT INTO weeks (plan_id, week_number, theme, summary, rest_days_json)
+               VALUES (?, ?, ?, ?, ?)""",
+            (
+                plan_id,
+                after + 1,
+                args["theme"],
+                args.get("summary"),
+                workspace.dump_rest_days(args.get("rest_days")),
+            ),
         )
         week_id = cur.lastrowid
         for i, t in enumerate(args.get("tasks") or []):
             conn.execute(
                 """INSERT INTO tasks (week_id, plan_id, order_index, title,
-                   description, kind, resource_url, estimated_minutes)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                   description, kind, resource_url, estimated_minutes, day_index)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     week_id,
                     plan_id,
@@ -490,8 +455,16 @@ def _dispatch(conn: sqlite3.Connection, plan_id: int, name: str, args: dict) -> 
                     t.get("kind", "study"),
                     t.get("resource_url"),
                     t.get("estimated_minutes"),
+                    workspace.clamp_day(t.get("day")),
                 ),
             )
+            if t.get("resource_url"):
+                workspace.append_resource(
+                    plan_id,
+                    t.get("title") or "Task",
+                    t["resource_url"],
+                    t.get("description") or "",
+                )
         conn.execute(
             "UPDATE plans SET total_weeks = (SELECT COUNT(*) FROM weeks WHERE plan_id = ?) WHERE id = ?",
             (plan_id, plan_id),
@@ -517,51 +490,20 @@ def _dispatch(conn: sqlite3.Connection, plan_id: int, name: str, args: dict) -> 
         )
         return {"ok": True, "summary": f"Deleted Week {week['week_number']}"}
 
-    if name == "record_learning":
-        title = str(args.get("title", "")).strip()
-        insight = str(args.get("insight", "")).strip()
-        if not title or not insight:
-            return {"ok": False, "error": "record_learning needs a title and insight"}
-        kind = args.get("kind", "demonstrated")
-        if kind not in _RECORD_KINDS:
-            kind = "demonstrated"
-        cur = conn.execute(
-            """INSERT INTO learning_records (plan_id, kind, title, insight, evidence)
-               VALUES (?, ?, ?, ?, ?)""",
-            (plan_id, kind, title, insight, args.get("evidence")),
-        )
-        new_id = cur.lastrowid
-        supersedes = args.get("supersedes")
-        if supersedes:
-            conn.execute(
-                """UPDATE learning_records SET superseded_by = ?
-                   WHERE id = ? AND plan_id = ?""",
-                (new_id, int(supersedes), plan_id),
-            )
-        return {"ok": True, "summary": f"Noted a milestone: “{title}”"}
-
     if name == "add_glossary_term":
         term = str(args.get("term", "")).strip()
         definition = str(args.get("definition", "")).strip()
         if not term or not definition:
             return {"ok": False, "error": "add_glossary_term needs a term and definition"}
-        aliases = args.get("aliases") or None
-        existing = conn.execute(
-            "SELECT id FROM glossary_terms WHERE plan_id = ? AND term = ? COLLATE NOCASE",
-            (plan_id, term),
-        ).fetchone()
-        if existing:
-            conn.execute(
-                "UPDATE glossary_terms SET definition = ?, aliases = ? WHERE id = ?",
-                (definition, aliases, existing["id"]),
-            )
-            return {"ok": True, "summary": f"Refined glossary term “{term}”"}
-        conn.execute(
-            """INSERT INTO glossary_terms (plan_id, term, definition, aliases)
-               VALUES (?, ?, ?, ?)""",
-            (plan_id, term, definition, aliases),
+        is_new = workspace.add_glossary_term(
+            plan_id,
+            term,
+            definition,
+            context=str(args.get("context", "")).strip(),
+            aliases=str(args.get("aliases", "")).strip(),
         )
-        return {"ok": True, "summary": f"Added “{term}” to your glossary"}
+        verb = "Added" if is_new else "Refined"
+        return {"ok": True, "summary": f"{verb} glossary term “{term}”"}
 
     if name == "find_learning_resources":
         query = str(args.get("query", "")).strip()
@@ -573,116 +515,35 @@ def _dispatch(conn: sqlite3.Connection, plan_id: int, name: str, args: dict) -> 
                 "error": "Web search is not configured (no TAVILY_API_KEY).",
             }
         media = str(args.get("media", "any")).strip().lower()
-        if media == "video":
-            query = f"{query} video tutorial"
-        elif media == "article":
-            query = f"{query} in-depth article guide"
-        found = tavily.search(query, max_results=8)
+        if media not in ("any", "video", "article"):
+            media = "any"
+        # Same community-driven curation the plan generator uses: angled searches
+        # over what learners recommend (best video/course, best guide/docs, and
+        # the Reddit/forum consensus), pooled and deduped.
+        found = resources.gather_recommended(query, media=media, limit=10)
         results = [
             {
                 "type": r.get("media_type", "article"),
                 "title": r.get("title", ""),
                 "url": r.get("url", ""),
                 "source": r.get("source", ""),
+                "community": bool(r.get("community")),
                 "snippet": (r.get("content") or "")[:600],
             }
-            for r in found.get("results", [])
+            for r in found
             if r.get("url")
         ]
         # No "summary" key on purpose: a search isn't a plan change, so the chat
         # layer won't show a "change applied" chip for it. The model turns these
         # into recommendations (and may persist them via add_task/update_task).
-        return {"ok": True, "answer": found.get("answer", ""), "results": results}
+        return {"ok": True, "results": results}
 
     return {"ok": False, "error": f"Unknown tool: {name}"}
 
 
-def mission_of(plan: sqlite3.Row) -> dict | None:
-    """Assemble the structured mission stored on a plan row, or None if unset."""
-    keys = plan.keys()
-    why = plan["mission_why"] if "mission_why" in keys else None
-    if not why:
-        return None
-    raw = plan["mission_success_json"] if "mission_success_json" in keys else None
-    try:
-        success = json.loads(raw) if raw else []
-    except (json.JSONDecodeError, TypeError):
-        success = []
-    return {
-        "why": why,
-        "success": success if isinstance(success, list) else [],
-        "constraints": (plan["mission_constraints"] if "mission_constraints" in keys else "") or "",
-        "out_of_scope": (plan["mission_out_of_scope"] if "mission_out_of_scope" in keys else "") or "",
-    }
-
-
-def communities_of(plan: sqlite3.Row) -> list[dict]:
-    """Parse the stored communities list (the 'wisdom' leg) off a plan row."""
-    raw = plan["communities_json"] if "communities_json" in plan.keys() else None
-    if not raw:
-        return []
-    try:
-        items = json.loads(raw)
-    except (json.JSONDecodeError, TypeError):
-        return []
-    out = []
-    for c in items if isinstance(items, list) else []:
-        if not isinstance(c, dict):
-            continue
-        name = str(c.get("name", "")).strip()
-        if name:
-            out.append(
-                {
-                    "name": name,
-                    "url": c.get("url") or None,
-                    "why": str(c.get("why", "")).strip(),
-                }
-            )
-    return out
-
-
-def learning_records(
-    conn: sqlite3.Connection, plan_id: int, limit: int = 20
-) -> list[dict]:
-    """Most-recent-first learning records — the decision-grade memory that
-    drives the coach's zone-of-proximal-development calls."""
-    rows = conn.execute(
-        "SELECT * FROM learning_records WHERE plan_id = ? ORDER BY id DESC LIMIT ?",
-        (plan_id, limit),
-    ).fetchall()
-    return [
-        {
-            "id": r["id"],
-            "kind": r["kind"],
-            "title": r["title"],
-            "insight": r["insight"],
-            "evidence": r["evidence"],
-            "superseded_by": r["superseded_by"],
-            "created_at": r["created_at"],
-        }
-        for r in rows
-    ]
-
-
-def glossary_terms(conn: sqlite3.Connection, plan_id: int) -> list[dict]:
-    """The plan's canonical vocabulary, alphabetised."""
-    rows = conn.execute(
-        "SELECT * FROM glossary_terms WHERE plan_id = ? ORDER BY term COLLATE NOCASE",
-        (plan_id,),
-    ).fetchall()
-    return [
-        {
-            "id": r["id"],
-            "term": r["term"],
-            "definition": r["definition"],
-            "aliases": r["aliases"],
-        }
-        for r in rows
-    ]
-
-
 def plan_context_json(conn: sqlite3.Connection, plan_id: int) -> str:
-    """Serialize the full plan (with ids and completion state) for the coach."""
+    """Serialize the full plan (with ids, weekdays, completion state) for the
+    coach, plus the learner-facing glossary."""
     plan = conn.execute("SELECT * FROM plans WHERE id = ?", (plan_id,)).fetchone()
     weeks = conn.execute(
         "SELECT * FROM weeks WHERE plan_id = ? ORDER BY week_number", (plan_id,)
@@ -692,29 +553,32 @@ def plan_context_json(conn: sqlite3.Connection, plan_id: int) -> str:
         "title": plan["title"],
         "summary": plan["summary"],
         "total_weeks": plan["total_weeks"],
-        "mission": mission_of(plan),
-        "communities": communities_of(plan),
-        "learning_records": learning_records(conn, plan_id),
-        "glossary": glossary_terms(conn, plan_id),
+        "glossary": workspace.glossary_for_coach(plan_id),
         "weeks": [],
     }
     for w in weeks:
         tasks = conn.execute(
-            "SELECT * FROM tasks WHERE week_id = ? ORDER BY order_index", (w["id"],)
+            """SELECT * FROM tasks WHERE week_id = ?
+               ORDER BY COALESCE(day_index, 0), order_index""",
+            (w["id"],),
         ).fetchall()
         out["weeks"].append(
             {
                 "week_number": w["week_number"],
                 "theme": w["theme"],
                 "summary": w["summary"],
+                "rest_days": workspace.rest_days_of(w),
                 "tasks": [
                     {
                         "task_id": t["id"],
                         "title": t["title"],
                         "description": t["description"],
                         "kind": t["kind"],
+                        "day": t["day_index"] if t["day_index"] is not None else 0,
+                        "day_name": WEEKDAYS[
+                            t["day_index"] if t["day_index"] is not None else 0
+                        ],
                         "resource_url": t["resource_url"],
-                        "resources": resources_of(t),
                         "estimated_minutes": t["estimated_minutes"],
                         "completed": bool(t["completed"]),
                     }

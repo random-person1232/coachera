@@ -38,6 +38,7 @@ class TaskPatch(BaseModel):
     kind: Optional[str] = None
     resource_url: Optional[str] = None
     estimated_minutes: Optional[int] = None
+    day_index: Optional[int] = Field(default=None, ge=0, le=6)
     completed: Optional[bool] = None
 
 
@@ -47,6 +48,17 @@ class TaskCreate(BaseModel):
     kind: str = "study"
     resource_url: Optional[str] = None
     estimated_minutes: Optional[int] = None
+    day_index: int = Field(default=0, ge=0, le=6)
+
+
+class OutlineWeek(BaseModel):
+    theme: str = Field(min_length=1, max_length=120)
+
+
+class OutlineRequest(BaseModel):
+    """The learner's edited week-topic outline, submitted to start full
+    generation. Order is the week order."""
+    weeks: list[OutlineWeek] = Field(min_length=1, max_length=20)
 
 
 class WeekPatch(BaseModel):

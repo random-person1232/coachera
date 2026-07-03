@@ -39,8 +39,9 @@ CREATE TABLE IF NOT EXISTS plans (
   user_id INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
   goal TEXT NOT NULL,
   template TEXT NOT NULL DEFAULT 'weekly',
-  -- preparing -> onboarding -> generating -> active -> completed | failed
-  status TEXT NOT NULL DEFAULT 'preparing',
+  -- onboarding -> outlining -> outline -> generating -> active
+  --   -> completed | failed
+  status TEXT NOT NULL DEFAULT 'onboarding',
   title TEXT,
   summary TEXT,
   total_weeks INTEGER,
@@ -91,34 +92,6 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- ADR-style learning records: decision-grade insights the coach captures when
--- the learner demonstrates understanding, discloses prior knowledge, corrects a
--- misconception, or shifts the mission. Drives the "zone of proximal
--- development" calculation for what to teach next. (Matt Pocock's /teach skill.)
-CREATE TABLE IF NOT EXISTS learning_records (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  plan_id INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
-  -- demonstrated | prior-knowledge | misconception-corrected | mission-shift
-  kind TEXT NOT NULL DEFAULT 'demonstrated',
-  title TEXT NOT NULL,
-  insight TEXT NOT NULL,
-  evidence TEXT,
-  superseded_by INTEGER,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
--- The plan's canonical vocabulary. A term is only added once the learner can
--- use it correctly — compressing a concept into a tight definition is itself
--- evidence of understanding.
-CREATE TABLE IF NOT EXISTS glossary_terms (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  plan_id INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
-  term TEXT NOT NULL,
-  definition TEXT NOT NULL,
-  aliases TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
 -- Tracks the temporary weekly quizzes. One row per live quiz; the row and its
 -- HTML file are both deleted the moment the learner finishes (retrieval
 -- practice, teach's Phase 3). The opaque token is the capability the standalone
@@ -133,19 +106,6 @@ CREATE TABLE IF NOT EXISTS quizzes (
 );
 """
 
-# Columns added to `plans` after the first release. Each is applied lazily in
-# init_db() so existing databases upgrade in place. `mission_*` capture the
-# structured "why / success / constraints / out of scope" that grounds every
-# teaching decision; `communities_json` lists where the learner tests skills in
-# the real world (the "wisdom" leg of knowledge/skills/wisdom).
-_PLAN_COLUMNS = (
-    "mission_why TEXT",
-    "mission_success_json TEXT",
-    "mission_constraints TEXT",
-    "mission_out_of_scope TEXT",
-    "communities_json TEXT",
-)
-
 # Added to `users` when accounts landed; applied lazily so databases created
 # before login upgrade in place.
 _USER_COLUMNS = (
@@ -153,13 +113,28 @@ _USER_COLUMNS = (
     "password_hash TEXT",
 )
 
-# Added to `tasks` when web-search curation landed. `resources_json` holds the
-# curated learning materials for a task — a JSON list of
-# {type, title, url, source, note} (teach's RESOURCES.md "Knowledge" entries:
-# real, high-trust videos/articles, each with a one-line annotation). The
-# single `resource_url` stays as the task's primary anchor; this is the fuller
-# 2-5 item reading/watching list.
-_TASK_COLUMNS = ("resources_json TEXT",)
+# Added to `tasks` over time. `resources_json` is legacy (curated bundle, no
+# longer written). `day_index` places a task on a weekday: 0=Monday … 6=Sunday,
+# so each week splits into seven collapsible days. Legacy tasks have NULL, which
+# the serializer treats as Monday.
+_TASK_COLUMNS = ("resources_json TEXT", "day_index INTEGER")
+
+# Added to `weeks` with the day-level redesign. `rest_days_json` is a JSON list
+# of weekday indices (0=Mon … 6=Sun) the coach set aside as intentional rest
+# days — they show green on the progress grid with nothing required.
+# `scope_json` is the week's scope card {covers, excludes, aliases}: what the
+# theme is exactly about, the umbrella/sibling topics its materials must NOT
+# drift into, and alternate names. Written at outline time, read by resource
+# grounding to keep every linked material specific to its week.
+_WEEK_COLUMNS = ("rest_days_json TEXT", "scope_json TEXT")
+
+# NOTE: the 2026-06 "stateful teaching workflow" redesign removed mission
+# anchoring (the goal is simply to learn the subject) and moved the glossary +
+# learner notes into per-plan workspace files (see services/workspace.py). Fresh
+# databases no longer create the `learning_records` / `glossary_terms` tables or
+# the `mission_*` / `communities_json` columns. Databases created before the
+# redesign keep those now-orphaned tables/columns — no destructive migration is
+# performed, and no code reads or writes them.
 
 
 def connect() -> sqlite3.Connection:
@@ -197,16 +172,16 @@ def init_db() -> None:
             conn.execute("ALTER TABLE chat_messages ADD COLUMN attachment_json TEXT")
         except sqlite3.OperationalError:
             pass  # column already there
-        # lazy migrations for the mission + communities columns on `plans`
-        for column in _PLAN_COLUMNS:
-            try:
-                conn.execute(f"ALTER TABLE plans ADD COLUMN {column}")
-            except sqlite3.OperationalError:
-                pass  # column already there
-        # lazy migration for the curated-resources column on `tasks`
+        # lazy migration for the resources + day-index columns on `tasks`
         for column in _TASK_COLUMNS:
             try:
                 conn.execute(f"ALTER TABLE tasks ADD COLUMN {column}")
+            except sqlite3.OperationalError:
+                pass  # column already there
+        # lazy migration for the rest-days column on `weeks`
+        for column in _WEEK_COLUMNS:
+            try:
+                conn.execute(f"ALTER TABLE weeks ADD COLUMN {column}")
             except sqlite3.OperationalError:
                 pass  # column already there
         conn.commit()

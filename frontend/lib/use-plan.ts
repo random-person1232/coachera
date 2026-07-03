@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Plan } from "@/lib/api";
 
-const POLL_STATUSES = new Set(["preparing", "generating"]);
+const POLL_STATUSES = new Set(["outlining", "generating"]);
 
 /** Fetch a plan and keep polling while the backend is generating. */
 export function usePlan(planId: number | null) {

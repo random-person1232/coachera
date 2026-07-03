@@ -30,7 +30,7 @@ export function ProgressRing({
           cy={size / 2}
           r={r}
           fill="none"
-          stroke={pct >= 1 ? "var(--moss)" : "var(--flame)"}
+          stroke={pct >= 1 ? "var(--mark-4)" : "var(--mark)"}
           strokeWidth={stroke}
           strokeLinecap="round"
           strokeDasharray={c}

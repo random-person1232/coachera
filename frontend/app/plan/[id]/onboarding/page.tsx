@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Logo } from "@/components/logo";
 import { GeneratingScreen } from "@/components/generating";
+import { OutlineEditor } from "@/components/outline-editor";
 import { api } from "@/lib/api";
 import { usePlan } from "@/lib/use-plan";
 import { useRequireAuth } from "@/lib/auth";
@@ -15,19 +16,19 @@ import { cn } from "@/lib/utils";
 
 const OTHER = "__other__";
 
-const QUESTION_LINES = [
-  "Studying your goal…",
-  "Drafting concrete questions…",
-  "Calibrating difficulty levels…",
+const OUTLINE_LINES = [
+  "Reading your answers…",
+  "Shaping the learning arc…",
+  "Naming each week…",
   "Almost there…",
 ];
 
 const PLAN_LINES = [
-  "Reading your answers…",
-  "Sketching weekly themes…",
+  "Laying out your weekdays…",
   "Sizing tasks to your schedule…",
   "Curating learning resources…",
   "Designing your mini-projects…",
+  "Building your glossary…",
   "Polishing the capstone…",
 ];
 
@@ -54,13 +55,16 @@ export default function OnboardingPage() {
 
   const questions = useMemo(() => plan?.questions ?? [], [plan]);
   const current = questions[step];
+  const isText = (current?.options.length ?? 0) === 0;
   const draft: Draft = (current && drafts[current.id]) || {
     option: null,
     other: "",
   };
+  // Free-text questions are optional — they can always proceed.
   const answered =
-    draft.option !== null &&
-    (draft.option !== OTHER || draft.other.trim().length > 0);
+    isText ||
+    (draft.option !== null &&
+      (draft.option !== OTHER || draft.other.trim().length > 0));
 
   function setDraft(next: Draft) {
     if (!current) return;
@@ -112,13 +116,13 @@ export default function OnboardingPage() {
       <GeneratingScreen title="Loading…" lines={["Fetching your plan…"]} />
     );
   }
-  if (plan.status === "preparing") {
+  if (plan.status === "outlining") {
     return (
-      <GeneratingScreen
-        title="Designing your intake questions"
-        lines={QUESTION_LINES}
-      />
+      <GeneratingScreen title="Sketching your outline" lines={OUTLINE_LINES} />
     );
+  }
+  if (plan.status === "outline") {
+    return <OutlineEditor plan={plan} onStarted={refresh} />;
   }
   if (plan.status === "generating") {
     return (
@@ -162,13 +166,13 @@ export default function OnboardingPage() {
         <div className="anim-rise">
           <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.2em] text-ink-soft">
             <span>
-              Question {step + 1} of {questions.length}
+              Question {step + 1} / {questions.length}
             </span>
             <span>{Math.round(((step + 1) / questions.length) * 100)}%</span>
           </div>
           <div className="mt-2 h-1 overflow-hidden rounded-full bg-paper-deep">
             <div
-              className="h-full rounded-full bg-flame transition-all duration-500"
+              className="h-full rounded-full bg-mark transition-all duration-500"
               style={{ width: `${((step + 1) / questions.length) * 100}%` }}
             />
           </div>
@@ -181,69 +185,89 @@ export default function OnboardingPage() {
           {current.text}
         </h1>
 
-        <div key={`opts-${current.id}`} className="anim-rise anim-d2 mt-7 flex flex-col gap-2.5">
-          {current.options.map((opt, i) => {
-            const selected = draft.option === opt;
-            return (
-              <button
-                key={i}
-                onClick={() => setDraft({ option: opt, other: "" })}
-                className={cn(
-                  "flex items-start gap-3.5 rounded-2xl border bg-card p-4 text-left transition-all",
-                  selected
-                    ? "border-flame bg-flame-soft/60 shadow-[0_6px_18px_rgba(205,79,34,0.12)]"
-                    : "border-border hover:-translate-y-px hover:border-ink-soft/40"
-                )}
-              >
-                <span
-                  className={cn(
-                    "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full font-mono text-[12px] font-semibold",
-                    selected
-                      ? "bg-flame text-primary-foreground"
-                      : "bg-paper-deep text-ink-soft"
-                  )}
-                >
-                  {String.fromCharCode(65 + i)}
-                </span>
-                <span className="text-[15px] leading-snug text-ink">{opt}</span>
-              </button>
-            );
-          })}
-
-          <button
-            onClick={() => setDraft({ option: OTHER, other: draft.other })}
-            className={cn(
-              "flex items-start gap-3.5 rounded-2xl border border-dashed bg-card/60 p-4 text-left transition-all",
-              draft.option === OTHER
-                ? "border-flame bg-flame-soft/60"
-                : "border-input hover:border-ink-soft/50"
-            )}
-          >
-            <span
-              className={cn(
-                "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full",
-                draft.option === OTHER
-                  ? "bg-flame text-primary-foreground"
-                  : "bg-paper-deep text-ink-soft"
-              )}
-            >
-              <PencilLine className="size-3.5" />
-            </span>
-            <span className="text-[15px] leading-snug text-ink-soft">
-              Other — let me explain
-            </span>
-          </button>
-
-          {draft.option === OTHER && (
+        {isText ? (
+          <div key={`opts-${current.id}`} className="anim-rise anim-d2 mt-7">
             <Textarea
               autoFocus
               value={draft.other}
               onChange={(e) => setDraft({ option: OTHER, other: e.target.value })}
-              placeholder="Tell your coach in your own words…"
-              className="anim-rise min-h-24 rounded-2xl border-flame/40 bg-card text-[15px]"
+              placeholder="Type anything that'll help your coach — or leave this blank."
+              className="min-h-28 rounded-2xl border-border bg-card text-[15px]"
             />
-          )}
-        </div>
+            <p className="mt-2 font-mono text-[11px] uppercase tracking-wider text-ink-soft/70">
+              Optional — leave blank to skip
+            </p>
+          </div>
+        ) : (
+          <div
+            key={`opts-${current.id}`}
+            className="anim-rise anim-d2 mt-7 flex flex-col gap-2.5"
+          >
+            {current.options.map((opt, i) => {
+              const selected = draft.option === opt;
+              return (
+                <button
+                  key={i}
+                  onClick={() => setDraft({ option: opt, other: "" })}
+                  className={cn(
+                    "flex items-start gap-3.5 rounded-2xl border bg-card p-4 text-left transition-all",
+                    selected
+                      ? "border-mark bg-mark-soft/60 shadow-[0_6px_18px_rgba(229,155,46,0.14)]"
+                      : "border-border hover:-translate-y-px hover:border-ink-soft/40"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full font-mono text-[12px] font-semibold",
+                      selected
+                        ? "bg-mark text-ink"
+                        : "bg-paper-deep text-ink-soft"
+                    )}
+                  >
+                    {String.fromCharCode(65 + i)}
+                  </span>
+                  <span className="text-[15px] leading-snug text-ink">{opt}</span>
+                </button>
+              );
+            })}
+
+            <button
+              onClick={() => setDraft({ option: OTHER, other: draft.other })}
+              className={cn(
+                "flex items-start gap-3.5 rounded-2xl border border-dashed bg-card/60 p-4 text-left transition-all",
+                draft.option === OTHER
+                  ? "border-mark bg-mark-soft/60"
+                  : "border-input hover:border-ink-soft/50"
+              )}
+            >
+              <span
+                className={cn(
+                  "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full",
+                  draft.option === OTHER
+                    ? "bg-mark text-ink"
+                    : "bg-paper-deep text-ink-soft"
+                )}
+              >
+                <PencilLine className="size-3.5" />
+              </span>
+              <span className="text-[15px] leading-snug text-ink-soft">
+                Other — let me explain
+              </span>
+            </button>
+
+            {draft.option === OTHER && (
+              <Textarea
+                autoFocus
+                value={draft.other}
+                onChange={(e) =>
+                  setDraft({ option: OTHER, other: e.target.value })
+                }
+                placeholder="Tell your coach in your own words…"
+                className="anim-rise min-h-24 rounded-2xl border-mark/40 bg-card text-[15px]"
+              />
+            )}
+          </div>
+        )}
 
         <div className="mt-9 flex items-center justify-between">
           <Button
@@ -263,7 +287,7 @@ export default function OnboardingPage() {
               className="rounded-full px-7 font-semibold"
             >
               <Sparkles className="size-4" />
-              Generate my plan
+              See my outline
             </Button>
           ) : (
             <Button

@@ -23,9 +23,12 @@ const KINDS: { value: TaskKind; label: string }[] = [
   { value: "resource", label: "Setup" },
 ];
 
+const DAY_ABBR = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
 export interface TaskDialogState {
   open: boolean;
   weekId?: number; // set when creating
+  dayIndex?: number; // weekday to add the task to (0=Mon … 6=Sun)
   task?: Task; // set when editing
 }
 
@@ -44,6 +47,7 @@ export function TaskDialog({
   const [kind, setKind] = useState<TaskKind>("study");
   const [minutes, setMinutes] = useState("");
   const [url, setUrl] = useState("");
+  const [day, setDay] = useState(0);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -55,6 +59,7 @@ export function TaskDialog({
         state.task?.estimated_minutes ? String(state.task.estimated_minutes) : ""
       );
       setUrl(state.task?.resource_url ?? "");
+      setDay(state.task?.day_index ?? state.dayIndex ?? 0);
     }
   }, [state]);
 
@@ -70,6 +75,7 @@ export function TaskDialog({
       kind,
       estimated_minutes: minutes ? Math.max(1, parseInt(minutes, 10) || 0) : undefined,
       resource_url: url.trim() || undefined,
+      day_index: day,
     };
     try {
       if (editing && state.task) {
@@ -136,11 +142,31 @@ export function TaskDialog({
                   className={cn(
                     "rounded-full border px-3 py-1.5 text-[13px] font-medium transition-colors",
                     kind === k.value
-                      ? "border-flame bg-flame-soft text-flame"
+                      ? "border-mark bg-mark-soft text-mark-deep"
                       : "border-border bg-card text-ink-soft hover:border-ink-soft/50"
                   )}
                 >
                   {k.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label>Day</Label>
+            <div className="flex flex-wrap gap-1.5">
+              {DAY_ABBR.map((d, i) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDay(i)}
+                  className={cn(
+                    "rounded-full border px-2.5 py-1.5 text-[12.5px] font-medium transition-colors",
+                    day === i
+                      ? "border-mark bg-mark-soft text-mark-deep"
+                      : "border-border bg-card text-ink-soft hover:border-ink-soft/50"
+                  )}
+                >
+                  {d}
                 </button>
               ))}
             </div>
